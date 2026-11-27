@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import { POST } from "@/app/api/diagnose/route";
+import { createDiagnoseHandler } from "@/lib/diagnose-handler";
+import { AiServiceError } from "@/lib/ai-client";
+import { createRateLimiter } from "@/lib/rate-limit";
+import { MAX_BODY_BYTES, type DiagnoseRequest, type DiagnoseResponse } from "@/lib/schemas";
+
+const MOCK_DIAGNOSE: DiagnoseResponse = {
+  mode: "diagnose",
+  summary: "串口 TX/RX 接线排查",
+  safetyAlerts: ["切换接线前先断电，核对 3.3V/5V 电平跳线"],
+  probableCauses: [
+    { title: "TX/RX 未交叉连接", likelihood: "高", reason: "最常见接线错误" },
+  ],
+  steps: [
+    {
+      id: "s1",
+      title: "检查交叉连接与共地",
+      instruction: "确认模块 TX 接板子 RX、RX 接 TX 且 GND 相连",
+      toolNeeded: "目视/无需工具",
+      expectedNormal: "正确交叉且共地可靠",
+      ifAbnormal: "调换 TX/RX 并补接 GND",
+    },
+  ],
+  nextPromptHint: "请反馈短接自测结果",
+};
+
+function makeJsonRequest(
+  body: unknown,
+  headers: Record<string, string> = {},
+): Request {
+  return new Request("http://localhost:3000/api/diagnose", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+describe("POST /api/diagnose", () => {
+  it("returns 413 when Content-Length or actual body exceeds 4MB", async () => {
+    const handler = createDiagnoseHandler();
+    const headerTooBig = makeJsonRequest(
+      { description: "small" },
+      { "content-length": String(MAX_BODY_BYTES + 1) },
+    );
+    const res1 = await handler(headerTooBig);
+    expect(res1.status).toBe(413);
+    const json1 = (await res1.json()) as { error: string };
+    expect(json1.error).toContain("4MB");
+
+    const hugeRaw = JSON.stringify({
+      description: "a",
+      extra: "x".repeat(MAX_BODY_BYTES + 100),
+    });
+    const res2 = await handler(makeJsonRequest(hugeRaw));
+    expect(res2.status).toBe(413);
+  });
+
+  it("returns 400 on invalid JSON or Zod validation failure", async () => {
+    const handler = createDiagnoseHandler();
+
+    const badJson = await handler(makeJsonRequest("{invalid"));
+    expect(badJson.status).toBe(400);
+
+    const emptyBoth = await handler(
+      makeJsonRequest({ description: "  ", images: [] }),
+    );
+    expect(emptyBoth.status).toBe(400);
+
+    const tooManyImages = await handler(
+      makeJsonRequest({
+        description: "测试",
+        images: [
+          "data:image/jpeg;base64,AA",
+          "data:image/jpeg;base64,BB",
+          "data:image/jpeg;base64,CC",
+        ],
+      }),
+    );
+    expect(tooManyImages.status).toBe(400);
+  });
+
+  it("returns 200 with isDemo=true in demoMode without invoking live AI or rate limiter", async () => {
+    let aiCalled = false;
+    const tightLimiter = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const handler = createDiagnoseHandler({
+      rateLimiter: tightLimiter,
+      diagnoseFn: async () => {
+        aiCalled = true;
+        return MOCK_DIAGNOSE;
+      },
+    });
+
+    // Call twice to prove demo mode bypasses live rate limit
+    for (let i = 0; i < 2; i++) {
+      const res = await handler(
+        makeJsonRequest({
+          description: "5V 上电后电源灯不亮，芯片发烫",
+          tools: ["万用表"],
+          demoMode: true,
+        }),
+      );
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { mode: string; isDemo: boolean };
+      expect(data.mode).toBe("diagnose");
+      expect(data.isDemo).toBe(true);
+    }
+    expect(aiCalled).toBe(false);
+  });
+
+  it("returns 429 with Retry-After header when live AI requests exceed IP limit", async () => {
+    const limiter = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const handler = createDiagnoseHandler({
+      rateLimiter: limiter,
+      diagnoseFn: async () => MOCK_DIAGNOSE,
+    });
+
+    const first = await handler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "10.0.0.1" },
+      ),
+    );
+    expect(first.status).toBe(200);
+
+    const second = await handler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "10.0.0.1" },
+      ),
+    );
+    expect(second.status).toBe(429);
+    expect(Number(second.headers.get("retry-after"))).toBeGreaterThan(0);
+    const data = (await second.json()) as { error: string; code: string };
+    expect(data.code).toBe("RATE_LIMITED");
+    expect(data.error).toContain("演示模式");
+  });
+
+  it("delegates valid live follow-up requests to diagnoseFn and returns isDemo=false", async () => {
+    const received: DiagnoseRequest[] = [];
+    const handler = createDiagnoseHandler({
+      rateLimiter: createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+      diagnoseFn: async (req) => {
+        received.push(req);
+        return MOCK_DIAGNOSE;
+      },
+    });
+
+    const res = await handler(
+      makeJsonRequest({
+        description: "测了 VCC-GND 没短路，但 3.3V 输出只有 1.2V",
+        tools: ["万用表"],
+        history: [{ role: "assistant", summary: "第1轮电源排查" }],
+        checkedSteps: ["断电测电源对地是否短路"],
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as DiagnoseResponse & { isDemo: boolean };
+    expect(data.isDemo).toBe(false);
+    expect(data.summary).toBe(MOCK_DIAGNOSE.summary);
+    expect(received[0]?.checkedSteps).toEqual(["断电测电源对地是否短路"]);
+    expect(received[0]?.history).toHaveLength(1);
+  });
+
+  it("translates AiServiceError into matching HTTP status with Chinese error message", async () => {
+    const handler = createDiagnoseHandler({
+      rateLimiter: createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+      diagnoseFn: async () => {
+        throw new AiServiceError({
+          status: 401,
+          code: "AI_AUTH_FAILED",
+          userMessage: "API Key 无效，请检查 .env.local",
+        });
+      },
+    });
+
+    const res = await handler(makeJsonRequest({ description: "测试故障" }));
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body).toEqual({
+      error: "API Key 无效，请检查 .env.local",
+      code: "AI_AUTH_FAILED",
+    });
+  });
+
+  it("exports a working Next.js POST handler that handles Demo Mode directly", async () => {
+    const res = await POST(
+      makeJsonRequest({ description: "板子坏了", demoMode: true }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { mode: string; isDemo: boolean };
+    expect(body.mode).toBe("clarify");
+    expect(body.isDemo).toBe(true);
+  });
+});
