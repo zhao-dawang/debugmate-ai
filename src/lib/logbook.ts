@@ -1,0 +1,190 @@
+import { DEFAULT_TOOLS } from "./presets";
+import { LogbookEntrySchema, type LogbookEntry } from "./schemas";
+
+export const LOGBOOK_STORAGE_KEY = "debugmate_logbook_v1";
+export const TOOLS_STORAGE_KEY = "debugmate_tools_v1";
+
+function getBrowserStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function generateId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `case-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function persistLogbook(entries: LogbookEntry[], storage?: Pick<Storage, "setItem"> | null) {
+  const target = storage ?? getBrowserStorage();
+  if (!target) return;
+  try {
+    target.setItem(LOGBOOK_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // 浏览器隐私模式或空间已满时静默降级，避免页面白屏崩溃
+  }
+}
+
+export function loadLogbook(storage?: Pick<Storage, "getItem"> | null): LogbookEntry[] {
+  const target = storage ?? getBrowserStorage();
+  if (!target) return [];
+  try {
+    const raw = target.getItem(LOGBOOK_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid: LogbookEntry[] = [];
+    for (const item of parsed) {
+      const checked = LogbookEntrySchema.safeParse(item);
+      if (checked.success) {
+        valid.push(checked.data);
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+export function saveLogbookEntry(
+  entry: Omit<LogbookEntry, "id" | "createdAt">,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): LogbookEntry[] {
+  const candidate = {
+    id: generateId(),
+    createdAt: new Date().toISOString(),
+    title: entry.title.trim() || entry.diagnosis.summary,
+    faultInput: {
+      description: entry.faultInput.description,
+      selectedTags: entry.faultInput.selectedTags,
+    },
+    diagnosis: entry.diagnosis,
+    resolutionNote: entry.resolutionNote ?? "",
+    hadImages: Boolean(entry.hadImages),
+  };
+
+  // 通过 LogbookEntrySchema 严格过滤字段，确保绝不把原图 Base64 写入 localStorage
+  const validated = LogbookEntrySchema.parse(candidate);
+  const current = loadLogbook(storage);
+  const next = [validated, ...current];
+  persistLogbook(next, storage);
+  return next;
+}
+
+export function updateLogbookNote(
+  id: string,
+  resolutionNote: string,
+  title?: string,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): LogbookEntry[] {
+  const current = loadLogbook(storage);
+  const next = current.map((item) => {
+    if (item.id !== id) return item;
+    return {
+      ...item,
+      title: title?.trim() ? title.trim() : item.title,
+      resolutionNote,
+    };
+  });
+  persistLogbook(next, storage);
+  return next;
+}
+
+export function deleteLogbookEntry(
+  id: string,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): LogbookEntry[] {
+  const current = loadLogbook(storage);
+  const next = current.filter((item) => item.id !== id);
+  persistLogbook(next, storage);
+  return next;
+}
+
+export function filterLogbookEntries(
+  entries: LogbookEntry[],
+  keyword: string,
+): LogbookEntry[] {
+  const q = keyword.trim().toLowerCase();
+  if (!q) return entries;
+  return entries.filter((entry) => {
+    const haystack = [
+      entry.title,
+      entry.faultInput.description,
+      entry.faultInput.selectedTags.join(" "),
+      entry.diagnosis.summary,
+      entry.resolutionNote,
+      entry.diagnosis.probableCauses.map((c) => c.title).join(" "),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+export function exportEntryToMarkdown(entry: LogbookEntry): string {
+  const dateText = entry.createdAt.slice(0, 16).replace("T", " ");
+  const lines: string[] = [
+    `# ${entry.title}`,
+    "",
+    `- **记录时间**：${dateText}`,
+    entry.faultInput.selectedTags.length > 0
+      ? `- **场景标签**：${entry.faultInput.selectedTags.join("、")}`
+      : "",
+    `- **是否附带现场图片**：${entry.hadImages ? "是（仅用于当时诊断，本地经验本不存原图）" : "否"}`,
+    "",
+    "## 故障描述",
+    entry.faultInput.description.trim() || "（仅上传图片）",
+    "",
+    "## ⚡ 安全提醒",
+    ...entry.diagnosis.safetyAlerts.map((alert) => `- ${alert}`),
+    "",
+    "## 🔍 最可能原因",
+    ...entry.diagnosis.probableCauses.map(
+      (c, i) => `${i + 1}. **${c.title}**（概率：${c.likelihood}）— ${c.reason}`,
+    ),
+    "",
+    "## ✅ 排查清单",
+    ...entry.diagnosis.steps.map(
+      (s, i) =>
+        `${i + 1}. **${s.title}**（工具：${s.toolNeeded}）\n   - 操作：${s.instruction}\n   - 正常参考：${s.expectedNormal}\n   - 异常指向：${s.ifAbnormal}`,
+    ),
+    "",
+    "## 🛠️ 实际解决备注",
+    entry.resolutionNote.trim() || "（暂未填写最终解决备注）",
+  ];
+
+  return lines.filter((line, idx, arr) => !(line === "" && arr[idx - 1] === "")).join("\n");
+}
+
+export function loadSavedTools(storage?: Pick<Storage, "getItem"> | null): string[] {
+  const target = storage ?? getBrowserStorage();
+  if (!target) return [...DEFAULT_TOOLS];
+  try {
+    const raw = target.getItem(TOOLS_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_TOOLS];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_TOOLS];
+    const valid = parsed.filter((t): t is string => typeof t === "string" && t.trim().length > 0);
+    return valid;
+  } catch {
+    return [...DEFAULT_TOOLS];
+  }
+}
+
+export function saveTools(
+  tools: string[],
+  storage?: Pick<Storage, "setItem"> | null,
+): void {
+  const target = storage ?? getBrowserStorage();
+  if (!target) return;
+  try {
+    target.setItem(TOOLS_STORAGE_KEY, JSON.stringify(tools));
+  } catch {
+    // 忽略隐私模式或配额错误
+  }
+}
