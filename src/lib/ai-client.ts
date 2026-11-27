@@ -9,7 +9,7 @@ import { AiResultSchema, type AiResult, type DiagnoseRequest } from "./schemas";
 
 export const DEFAULT_AI_BASE_URL = "https://api.deepseek.com";
 export const DEFAULT_AI_MODEL = "deepseek-flash";
-export const DEFAULT_AI_TIMEOUT_MS = 45_000;
+export const DEFAULT_AI_TIMEOUT_MS = 25_000;
 export const DEFAULT_MAX_TOKENS = 2048;
 
 export interface AiConfig {
@@ -164,12 +164,18 @@ function validateModelOutput(
   return { ok: true, data: checked.data };
 }
 
-function makeDefaultCompletionFn(config: AiConfig): CompletionFn {
-  const client = new OpenAI({
+export function buildOpenAiClientOptions(config: AiConfig) {
+  return {
     apiKey: config.apiKey,
     baseURL: config.baseURL,
     timeout: config.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS,
-  });
+    // 禁用 SDK 内置指数退避重试，避免与我们的 JSON 纠错重试叠加超过云平台网关超时
+    maxRetries: 0,
+  };
+}
+
+function makeDefaultCompletionFn(config: AiConfig): CompletionFn {
+  const client = new OpenAI(buildOpenAiClientOptions(config));
 
   return async (params: CompletionParams): Promise<string> => {
     const completion = await client.chat.completions.create({

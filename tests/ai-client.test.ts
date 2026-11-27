@@ -6,6 +6,7 @@ import {
 } from "@/lib/prompt";
 import {
   AiServiceError,
+  buildOpenAiClientOptions,
   diagnoseWithAi,
   loadAiConfig,
   stripJsonFences,
@@ -107,11 +108,15 @@ describe("prompt builder", () => {
 });
 
 describe("ai-client", () => {
-  it("loads default DeepSeek config and strips JSON markdown fences", () => {
+  it("loads default DeepSeek config, sets maxRetries=0 with gateway-safe timeout, and strips JSON markdown fences", () => {
     const cfg = loadAiConfig({ AI_API_KEY: "sk-test-123" });
     expect(cfg.apiKey).toBe("sk-test-123");
     expect(cfg.baseURL).toBe("https://api.deepseek.com");
     expect(cfg.model).toBe("deepseek-flash");
+
+    const clientOpts = buildOpenAiClientOptions(cfg);
+    expect(clientOpts.maxRetries).toBe(0);
+    expect(clientOpts.timeout).toBeLessThanOrEqual(30_000);
 
     expect(stripJsonFences("```json\n{\"a\":1}\n```")).toBe('{"a":1}');
     expect(stripJsonFences("  {\"b\":2}  ")).toBe('{"b":2}');

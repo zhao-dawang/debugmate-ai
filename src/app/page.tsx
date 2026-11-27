@@ -15,6 +15,10 @@ import { Header } from "@/components/Header";
 import { LogbookDrawer } from "@/components/LogbookDrawer";
 import { SaveLogModal } from "@/components/SaveLogModal";
 import {
+  buildFollowUpHistory,
+  buildRoundOneContext,
+} from "@/lib/conversation";
+import {
   deleteLogbookEntry,
   loadLogbook,
   loadSavedTools,
@@ -100,7 +104,7 @@ export default function WorkbenchPage() {
     overrideDemoMode?: boolean;
     appendRound?: boolean;
     userFeedbackLabel?: string;
-  }) {
+  }): Promise<boolean> {
     setLoading(true);
     setErrorMsg(null);
 
@@ -127,7 +131,7 @@ export default function WorkbenchPage() {
         setErrorMsg(
           "error" in data ? data.error : "诊断请求失败，请稍后重试。",
         );
-        return;
+        return false;
       }
 
       const isDemo = Boolean(data.isDemo);
@@ -135,7 +139,7 @@ export default function WorkbenchPage() {
       if (data.mode === "clarify") {
         setPendingClarify({ data, isDemo });
         setRounds([]);
-        return;
+        return true;
       }
 
       setPendingClarify(null);
@@ -155,15 +159,22 @@ export default function WorkbenchPage() {
           {
             roundNumber: 1,
             isDemo,
+            userFeedback: buildRoundOneContext(
+              payload.desc,
+              payload.clarificationAnswers ?? [],
+              payload.imgs.length > 0,
+            ),
             diagnosis: data,
             checkedStepIds: [],
           },
         ]);
       }
+      return true;
     } catch {
       setErrorMsg(
         "无法连接到本地诊断接口，请确认服务正在运行，或切换右上角“离线演示模式”重试。",
       );
+      return false;
     } finally {
       setLoading(false);
     }
@@ -212,14 +223,11 @@ export default function WorkbenchPage() {
     );
   }
 
-  function handleFollowUp(feedback: string, followUpImages: string[]) {
-    const history: HistoryTurn[] = [];
-    for (const r of rounds) {
-      if (r.userFeedback) {
-        history.push({ role: "user", summary: r.userFeedback });
-      }
-      history.push({ role: "assistant", summary: r.diagnosis.summary });
-    }
+  async function handleFollowUp(
+    feedback: string,
+    followUpImages: string[],
+  ): Promise<boolean> {
+    const history = buildFollowUpHistory(rounds);
 
     const latestRound = rounds[rounds.length - 1];
     const checkedTitles = latestRound
@@ -228,7 +236,7 @@ export default function WorkbenchPage() {
           .map((s) => s.title)
       : [];
 
-    void callDiagnoseApi({
+    return callDiagnoseApi({
       desc: feedback || "（附上了新的测量照片，请结合前序排查继续判断）",
       imgs: followUpImages,
       history,

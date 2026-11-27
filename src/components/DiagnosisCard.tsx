@@ -17,7 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/image-compress";
-import { MAX_IMAGES, type DiagnoseResponse } from "@/lib/schemas";
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_IMAGES,
+  type DiagnoseResponse,
+} from "@/lib/schemas";
 
 export interface DiagnosisRound {
   roundNumber: number;
@@ -31,7 +35,7 @@ interface DiagnosisCardProps {
   rounds: DiagnosisRound[];
   loading: boolean;
   onToggleStep: (roundIndex: number, stepId: string) => void;
-  onFollowUp: (feedback: string, images: string[]) => void;
+  onFollowUp: (feedback: string, images: string[]) => Promise<boolean>;
   onOpenSaveModal: () => void;
 }
 
@@ -100,14 +104,16 @@ export function DiagnosisCard({
     }
   }
 
-  function handleSubmitFollowUp() {
+  async function handleSubmitFollowUp() {
     if (!canSendFollowUp) return;
     const text = followUpText.trim();
     const imgs = [...followUpImages];
-    setFollowUpText("");
-    setFollowUpImages([]);
-    setUploadError(null);
-    onFollowUp(text, imgs);
+    const ok = await onFollowUp(text, imgs);
+    if (ok) {
+      setFollowUpText("");
+      setFollowUpImages([]);
+      setUploadError(null);
+    }
   }
 
   return (
@@ -333,6 +339,7 @@ export function DiagnosisCard({
 
           <textarea
             rows={2}
+            maxLength={MAX_DESCRIPTION_LENGTH}
             value={followUpText}
             onChange={(e) => setFollowUpText(e.target.value)}
             placeholder="例如：断电测了 3.3V-GND 没短路，但上电测稳压输出只有 1.2V，芯片还是很烫……"

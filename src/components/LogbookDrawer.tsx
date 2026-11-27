@@ -196,6 +196,7 @@ export function LogbookDrawer({
                           <div className="space-y-2 rounded-lg bg-slate-50 p-2.5">
                             <textarea
                               rows={2}
+                              maxLength={2000}
                               value={draftNote}
                               onChange={(e) => setDraftNote(e.target.value)}
                               placeholder="写下最终怎么修好的…"

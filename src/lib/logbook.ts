@@ -3,6 +3,12 @@ import { LogbookEntrySchema, type LogbookEntry } from "./schemas";
 
 export const LOGBOOK_STORAGE_KEY = "debugmate_logbook_v1";
 export const TOOLS_STORAGE_KEY = "debugmate_tools_v1";
+const MAX_LOGBOOK_TITLE_CHARS = 200;
+const MAX_LOGBOOK_NOTE_CHARS = 2000;
+
+function truncateField(value: string, maxLen: number): string {
+  return value.trim().slice(0, maxLen);
+}
 
 function getBrowserStorage(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -55,16 +61,22 @@ export function saveLogbookEntry(
   entry: Omit<LogbookEntry, "id" | "createdAt">,
   storage?: Pick<Storage, "getItem" | "setItem"> | null,
 ): LogbookEntry[] {
+  const safeTitle =
+    truncateField(entry.title, MAX_LOGBOOK_TITLE_CHARS) ||
+    truncateField(entry.diagnosis.summary, MAX_LOGBOOK_TITLE_CHARS) ||
+    "未命名调试记录";
+  const safeNote = truncateField(entry.resolutionNote ?? "", MAX_LOGBOOK_NOTE_CHARS);
+
   const candidate = {
     id: generateId(),
     createdAt: new Date().toISOString(),
-    title: entry.title.trim() || entry.diagnosis.summary,
+    title: safeTitle,
     faultInput: {
       description: entry.faultInput.description,
       selectedTags: entry.faultInput.selectedTags,
     },
     diagnosis: entry.diagnosis,
-    resolutionNote: entry.resolutionNote ?? "",
+    resolutionNote: safeNote,
     hadImages: Boolean(entry.hadImages),
   };
 
@@ -85,11 +97,17 @@ export function updateLogbookNote(
   const current = loadLogbook(storage);
   const next = current.map((item) => {
     if (item.id !== id) return item;
-    return {
+    const nextTitle =
+      title !== undefined && truncateField(title, MAX_LOGBOOK_TITLE_CHARS)
+        ? truncateField(title, MAX_LOGBOOK_TITLE_CHARS)
+        : truncateField(item.title, MAX_LOGBOOK_TITLE_CHARS);
+    const candidate = {
       ...item,
-      title: title?.trim() ? title.trim() : item.title,
-      resolutionNote,
+      title: nextTitle,
+      resolutionNote: truncateField(resolutionNote, MAX_LOGBOOK_NOTE_CHARS),
     };
+    const checked = LogbookEntrySchema.safeParse(candidate);
+    return checked.success ? checked.data : item;
   });
   persistLogbook(next, storage);
   return next;

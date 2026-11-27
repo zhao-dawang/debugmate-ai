@@ -165,6 +165,41 @@ describe("logbook localStorage utilities", () => {
     saveTools(["万用表", "示波器"], storage);
     expect(loadSavedTools(storage)).toEqual(["万用表", "示波器"]);
   });
+
+  it("safely truncates >200-char titles and >2000-char resolution notes on save and update without crashing or dropping entries on reload", () => {
+    const storage = createMemoryStorage();
+    const longTitle = "超长故障摘要".repeat(60); // > 200 chars
+    const longNote = "详细排查过程".repeat(450); // > 2000 chars
+
+    const saved = saveLogbookEntry(
+      {
+        title: longTitle,
+        faultInput: { description: "测试超长标题", selectedTags: [] },
+        diagnosis: { ...SAMPLE_DIAGNOSIS, summary: longTitle },
+        resolutionNote: longNote,
+        hadImages: false,
+      },
+      storage,
+    );
+    expect(saved).toHaveLength(1);
+    expect(saved[0].title.length).toBeLessThanOrEqual(200);
+    expect(saved[0].resolutionNote.length).toBeLessThanOrEqual(2000);
+    expect(loadLogbook(storage)).toHaveLength(1);
+
+    const updated = updateLogbookNote(
+      saved[0].id,
+      "新备注".repeat(900),
+      "新标题".repeat(100),
+      storage,
+    );
+    expect(updated[0].title.length).toBeLessThanOrEqual(200);
+    expect(updated[0].resolutionNote.length).toBeLessThanOrEqual(2000);
+
+    // Reloading from localStorage MUST keep the entry instead of silently discarding it
+    const reloaded = loadLogbook(storage);
+    expect(reloaded).toHaveLength(1);
+    expect(reloaded[0].resolutionNote.length).toBe(2000);
+  });
 });
 
 describe("image-compress pure helpers", () => {

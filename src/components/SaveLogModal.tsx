@@ -14,12 +14,16 @@ export function SaveLogModal({
   onConfirm,
   onClose,
 }: SaveLogModalProps) {
-  const [title, setTitle] = useState(initialTitle);
+  const safeInitialTitle = initialTitle.trim().slice(0, 200);
+  const [title, setTitle] = useState(safeInitialTitle);
   const [resolutionNote, setResolutionNote] = useState("");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    onConfirm(title.trim() || initialTitle, resolutionNote.trim());
+    onConfirm(
+      (title.trim() || safeInitialTitle).slice(0, 200),
+      resolutionNote.trim().slice(0, 2000),
+    );
   }
 
   return (

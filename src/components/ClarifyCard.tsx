@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRight, HelpCircle, Loader2, SkipForward } from "lucide-react";
+import { buildClarificationAnswers } from "@/lib/conversation";
 import type { ClarificationAnswer, ClarifyResponse } from "@/lib/schemas";
 
 interface ClarifyCardProps {
@@ -31,12 +32,11 @@ export function ClarifyCard({
   const hasAnyAnswer = clarify.questions.some((q) => getAnswerFor(q.id).length > 0);
 
   function handleSubmit() {
-    const answers: ClarificationAnswer[] = clarify.questions
-      .map((q) => ({
-        question: q.question,
-        answer: getAnswerFor(q.id) || "暂不确定",
-      }));
-    onSubmitAnswers(answers);
+    const answerById: Record<string, string> = {};
+    for (const q of clarify.questions) {
+      answerById[q.id] = getAnswerFor(q.id);
+    }
+    onSubmitAnswers(buildClarificationAnswers(clarify.questions, answerById));
   }
 
   return (
@@ -103,6 +103,7 @@ export function ClarifyCard({
               </div>
               <input
                 type="text"
+                maxLength={500}
                 value={custom}
                 onChange={(e) => {
                   const val = e.target.value;
