@@ -106,10 +106,10 @@ pnpm build      # 执行生产构建
 ## ☁️ 上线部署指南（国内可直连 & 海外双路径）
 
 ### 路径 A：部署到阿里魔搭创空间（推荐，国内面试官免翻墙直连）
-本项目根目录已内置多阶段精简 `Dockerfile`（默认监听魔搭标准端口 `7860`）：
-1. 在魔搭社区创建 Docker 类型创空间，关联或推送本仓库至魔搭 `master` 分支；
-2. 在创空间「设置 → 环境变量/密钥」中配置 `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`RATE_LIMIT_MAX_PER_HOUR`；
-3. 构建完成后即可获得国内可稳定访问的公开网址。
+本项目根目录已内置多阶段精简 `Dockerfile`（默认监听魔搭标准端口 `7860`）以及 GitHub Actions 自动化流水线（[ci-and-sync-modelscope.yml](.github/workflows/ci-and-sync-modelscope.yml)）：
+1. 在魔搭社区创建 Docker 类型创空间，在创空间「设置 → 明文/密文变量」中配置 `AI_BASE_URL`、`AI_MODEL`、`RATE_LIMIT_MAX_PER_HOUR` 和密文 `AI_API_KEY`；
+2. 在 GitHub 仓库「Settings → Secrets and variables → Actions」新增加密密钥 `MODELSCOPE_TOKEN`（填入魔搭访问令牌）；
+3. 以后每次推送代码到 GitHub `main` 分支，GitHub Actions 会自动执行 **Typecheck → 35 项测试 → Linux Standalone 构建**，全部通过后自动同步推送到魔搭 `master` 触发无感更新上线！
 
 ### 路径 B：部署到 Vercel（GitHub 一键自动部署）
 1. 在 [Vercel](https://vercel.com) 导入本 GitHub 仓库；

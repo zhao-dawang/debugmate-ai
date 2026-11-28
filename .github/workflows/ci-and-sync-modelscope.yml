@@ -1,0 +1,66 @@
+name: CI & Sync to ModelScope Studio
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: 自动化质检 (Typecheck / Test / Build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: 启用 pnpm
+        run: corepack enable && corepack prepare pnpm@11.7.0 --activate
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript 严格类型检查
+        run: pnpm typecheck
+
+      - name: 运行全部 Vitest 单元测试与接口测试
+        run: pnpm test
+
+      - name: 验证 Linux Standalone 生产构建
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          NEXT_OUTPUT_STANDALONE: "true"
+        run: pnpm build
+
+  sync-modelscope:
+    name: 自动同步部署至魔搭创空间
+    needs: ci
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取完整 Git 历史
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 推送 main 分支到魔搭 master 触发自动构建
+        env:
+          MS_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
+        run: |
+          if [ -z "$MS_TOKEN" ]; then
+            echo "⚠️ 尚未在 GitHub 仓库 Secrets 中配置 MODELSCOPE_TOKEN，本次跳过魔搭同步。"
+            echo "请前往 GitHub 仓库 Settings -> Secrets and variables -> Actions 新增 MODELSCOPE_TOKEN 后重试。"
+            exit 0
+          fi
+          git push "https://oauth2:${MS_TOKEN}@www.modelscope.cn/studios/zyynoah/debugmate-ai.git" HEAD:refs/heads/master
