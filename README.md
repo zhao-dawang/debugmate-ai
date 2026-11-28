@@ -1,7 +1,20 @@
+---
+domain:
+- multi-modal
+tags:
+- productivity-tool
+- hardware-debugging
+sdk: docker
+app_port: 7860
+license: Apache License 2.0
+---
+
 # 硬件调试 AI 助手 · DebugMate
 
 > 一款面向硬件调试、焊接返修与电路板排查场景的 **多模态 AI 结构化诊断工作台**。  
 > 不做“套壳聊天框”，而是把一线硬件调试经验沉淀为 **安全优先、匹配手头工具、可勾选跟进、可沉淀经验本** 的工程化 AI 应用。
+>
+> 🌐 **在线体验（魔搭创空间，国内免翻墙）**：https://modelscope.cn/studios/zyynoah/debugmate-ai
 
 ---
 
@@ -45,7 +58,7 @@ flowchart LR
 - **框架与语言**：Next.js 15 (App Router) + React 19 + TypeScript
 - **样式与图标**：Tailwind CSS v4 + Lucide React
 - **大模型与校验**：`openai` SDK（兼容 DeepSeek / 智谱 / 阿里云百炼）+ `zod`
-- **自动化测试**：Vitest（覆盖 Schema 校验、Prompt 工具约束、JSON 纠错重试、错误映射、IP 限流、API 集成与本地经验本）
+- **自动化测试**：Vitest（34 项单元与接口集成测试，覆盖 Schema 校验、Prompt 工具约束、JSON 纠错重试、多轮上下文保留、错误映射、IP 限流、API 集成与本地经验本）
 
 ---
 
@@ -94,7 +107,7 @@ pnpm build      # 执行生产构建
 
 ### 路径 A：部署到阿里魔搭创空间（推荐，国内面试官免翻墙直连）
 本项目根目录已内置多阶段精简 `Dockerfile`（默认监听魔搭标准端口 `7860`）：
-1. 在魔搭社区创建 Docker 类型创空间，关联本 GitHub 仓库或推送代码；
+1. 在魔搭社区创建 Docker 类型创空间，关联或推送本仓库至魔搭 `master` 分支；
 2. 在创空间「设置 → 环境变量/密钥」中配置 `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`RATE_LIMIT_MAX_PER_HOUR`；
 3. 构建完成后即可获得国内可稳定访问的公开网址。
 
