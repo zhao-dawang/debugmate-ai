@@ -1,5 +1,9 @@
 import { DEFAULT_TOOLS } from "./presets";
-import { LogbookEntrySchema, type LogbookEntry } from "./schemas";
+import {
+  LogbookEntrySchema,
+  type DiagnoseResponse,
+  type LogbookEntry,
+} from "./schemas";
 
 export const LOGBOOK_STORAGE_KEY = "debugmate_logbook_v1";
 export const TOOLS_STORAGE_KEY = "debugmate_tools_v1";
@@ -142,6 +146,41 @@ export function filterLogbookEntries(
       .toLowerCase();
     return haystack.includes(q);
   });
+}
+
+export function exportDiagnosisToMarkdown(
+  diagnosis: DiagnoseResponse,
+  faultInput?: { description?: string; selectedTags?: string[] },
+): string {
+  const lines: string[] = [
+    `# ${diagnosis.summary}`,
+    "",
+    faultInput?.selectedTags && faultInput.selectedTags.length > 0
+      ? `- **场景标签**：${faultInput.selectedTags.join("、")}`
+      : "",
+    "",
+    "## 故障描述",
+    faultInput?.description?.trim() || "（已通过照片或快捷场景提交）",
+    "",
+    "## ⚡ 安全提醒",
+    ...diagnosis.safetyAlerts.map((alert) => `- ${alert}`),
+    "",
+    "## 🔍 最可能原因",
+    ...diagnosis.probableCauses.map(
+      (c, i) => `${i + 1}. **${c.title}**（概率：${c.likelihood}）— ${c.reason}`,
+    ),
+    "",
+    "## ✅ 排查清单",
+    ...diagnosis.steps.map(
+      (s, i) =>
+        `${i + 1}. **${s.title}**（工具：${s.toolNeeded}）\n   - 操作：${s.instruction}\n   - 正常参考：${s.expectedNormal}\n   - 异常指向：${s.ifAbnormal}`,
+    ),
+  ];
+
+  return lines
+    .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""))
+    .join("\n")
+    .trim();
 }
 
 export function exportEntryToMarkdown(entry: LogbookEntry): string {

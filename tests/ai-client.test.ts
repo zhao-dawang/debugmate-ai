@@ -120,6 +120,36 @@ describe("ai-client", () => {
 
     expect(stripJsonFences("```json\n{\"a\":1}\n```")).toBe('{"a":1}');
     expect(stripJsonFences("  {\"b\":2}  ")).toBe('{"b":2}');
+    expect(
+      stripJsonFences("这是给你的 JSON 结果：\n```json\n{\"c\":3}\n```\n请查收"),
+    ).toBe('{"c":3}');
+  });
+
+  it("rejects placeholder API keys from .env.example (DeepSeek/Zhipu/Bailian) and returns cloud-friendly Chinese hints", async () => {
+    for (const placeholder of [
+      "your_deepseek_api_key_here",
+      "your_zhipu_api_key_here",
+      "your_bailian_api_key_here",
+    ]) {
+      await expect(
+        diagnoseWithAi(BASE_REQ, {
+          config: { apiKey: placeholder, baseURL: "https://api.deepseek.com", model: "deepseek-flash" },
+        }),
+      ).rejects.toMatchObject({ status: 503, code: "AI_KEY_MISSING" });
+    }
+
+    try {
+      await diagnoseWithAi(BASE_REQ, {
+        config: { apiKey: "sk-bad", baseURL: "https://api.deepseek.com", model: "deepseek-flash" },
+        createCompletion: async () => {
+          throw Object.assign(new Error("Unauthorized"), { status: 401 });
+        },
+      });
+      expect.fail("expected 401 error");
+    } catch (err) {
+      expect(err).toBeInstanceOf(AiServiceError);
+      expect((err as AiServiceError).userMessage).toContain("环境变量");
+    }
   });
 
   it("parses markdown-fenced valid JSON and enforces json_object + max_tokens=2048", async () => {

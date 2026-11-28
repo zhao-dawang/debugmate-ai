@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { exportEntryToMarkdown, filterLogbookEntries } from "@/lib/logbook";
 import type { LogbookEntry } from "@/lib/schemas";
 
@@ -20,6 +21,7 @@ interface LogbookDrawerProps {
   onClose: () => void;
   onUpdateNote: (id: string, resolutionNote: string) => void;
   onDelete: (id: string) => void;
+  onCopyFeedback?: (ok: boolean) => void;
 }
 
 export function LogbookDrawer({
@@ -28,6 +30,7 @@ export function LogbookDrawer({
   onClose,
   onUpdateNote,
   onDelete,
+  onCopyFeedback,
 }: LogbookDrawerProps) {
   const [keyword, setKeyword] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -51,18 +54,17 @@ export function LogbookDrawer({
 
   async function handleCopy(entry: LogbookEntry) {
     const md = exportEntryToMarkdown(entry);
-    try {
-      await navigator.clipboard.writeText(md);
+    const ok = await copyTextToClipboard(md);
+    if (ok) {
       setCopiedId(entry.id);
       setTimeout(() => setCopiedId((curr) => (curr === entry.id ? null : curr)), 2000);
-    } catch {
-      // 忽略剪贴板受限环境
     }
+    onCopyFeedback?.(ok);
   }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="我的调试经验本"
@@ -71,9 +73,11 @@ export function LogbookDrawer({
       }}
     >
       <aside className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-blue-600" />
+        <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+              <BookOpen className="h-4 w-4" />
+            </div>
             <h2 className="text-base font-bold text-slate-900">
               我的调试经验本（{entries.length}）
             </h2>
@@ -82,7 +86,7 @@ export function LogbookDrawer({
             type="button"
             onClick={onClose}
             aria-label="关闭经验本"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
@@ -90,13 +94,13 @@ export function LogbookDrawer({
 
         <div className="border-b border-slate-100 px-5 py-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="搜索标题、故障现象、芯片或解决备注…"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
             />
           </div>
         </div>
@@ -111,7 +115,7 @@ export function LogbookDrawer({
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {entries.length === 0
-                  ? "完成一次智能诊断后，点击“存进我的经验本”即可沉淀自己的硬件维修宝典。"
+                  ? "完成一次智能诊断后，点击“存进经验本”即可沉淀自己的硬件维修宝典。"
                   : "换个关键词试试吧。"}
               </p>
             </div>
@@ -125,7 +129,7 @@ export function LogbookDrawer({
                 return (
                   <article
                     key={entry.id}
-                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"
+                    className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition hover:border-slate-300"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -160,7 +164,7 @@ export function LogbookDrawer({
                     </div>
 
                     {entry.resolutionNote && !editing && (
-                      <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900">
+                      <p className="mt-2.5 rounded-xl bg-emerald-50/80 px-3 py-2 text-xs text-emerald-900">
                         <span className="font-bold">解决备注：</span>
                         {entry.resolutionNote}
                       </p>
@@ -193,7 +197,7 @@ export function LogbookDrawer({
                         </div>
 
                         {editing ? (
-                          <div className="space-y-2 rounded-lg bg-slate-50 p-2.5">
+                          <div className="space-y-2 rounded-xl bg-slate-50 p-3">
                             <textarea
                               rows={2}
                               maxLength={2000}
@@ -241,7 +245,7 @@ export function LogbookDrawer({
                       <button
                         type="button"
                         onClick={() => void handleCopy(entry)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         {copiedId === entry.id ? (
                           <>

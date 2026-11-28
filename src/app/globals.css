@@ -8,12 +8,42 @@
 
 body {
   font-family: var(--font-sans);
-  background-image: radial-gradient(#cbd5e1 0.75px, transparent 0.75px);
-  background-size: 20px 20px;
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 80% 42% at 50% -8%, rgba(59, 130, 246, 0.1), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 92% 10%, rgba(99, 102, 241, 0.06), transparent 65%),
+    linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
 }
 
 code,
 pre,
 .font-mono {
   font-family: var(--font-mono);
+}
+
+.studio-card {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 10px 30px -12px rgba(15, 23, 42, 0.06);
+}
+
+@keyframes studio-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.studio-shimmer {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: studio-shimmer 1.6s ease-in-out infinite;
 }

@@ -1,15 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Cpu,
-  FlaskConical,
-  Sparkles,
-} from "lucide-react";
+import { AlertCircle, CheckCircle2, FlaskConical } from "lucide-react";
 import { ClarifyCard } from "@/components/ClarifyCard";
 import { DiagnosisCard, type DiagnosisRound } from "@/components/DiagnosisCard";
+import { DiagnosisSkeleton } from "@/components/DiagnosisSkeleton";
+import { EmptyWorkbench } from "@/components/EmptyWorkbench";
 import { FaultInputPanel } from "@/components/FaultInputPanel";
 import { Header } from "@/components/Header";
 import { LogbookDrawer } from "@/components/LogbookDrawer";
@@ -35,7 +31,15 @@ import type {
   LogbookEntry,
 } from "@/lib/schemas";
 
-type ApiResponse = (AiResult & { isDemo?: boolean }) | { error: string; code?: string };
+type ApiResponse =
+  | (AiResult & { isDemo?: boolean })
+  | { error: string; code?: string };
+
+interface SessionSnapshot {
+  description: string;
+  selectedTags: string[];
+  hadImages: boolean;
+}
 
 export default function WorkbenchPage() {
   const [demoMode, setDemoMode] = useState(false);
@@ -44,7 +48,15 @@ export default function WorkbenchPage() {
   const [tools, setTools] = useState<string[]>([...DEFAULT_TOOLS]);
   const [images, setImages] = useState<string[]>([]);
 
+  const [sessionId, setSessionId] = useState(1);
+  const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot>({
+    description: "",
+    selectedTags: [],
+    hadImages: false,
+  });
+
   const [loading, setLoading] = useState(false);
+  const [isFollowUpLoading, setIsFollowUpLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -87,15 +99,44 @@ export default function WorkbenchPage() {
     });
   }
 
-  function handleSelectDemoCase(demoCase: DemoCase) {
+  function handleNewSession() {
+    setSessionId((id) => id + 1);
+    setDescription("");
+    setSelectedTags([]);
+    setImages([]);
+    setPendingClarify(null);
+    setRounds([]);
+    setErrorMsg(null);
+    setSessionSnapshot({ description: "", selectedTags: [], hadImages: false });
+    showToast("已开启全新排查工作台");
+  }
+
+  function handleFillDemoCase(demoCase: DemoCase) {
     setDescription(demoCase.description);
     setSelectedTags([...demoCase.tags]);
     setImages([]);
     setErrorMsg(null);
+    showToast(`已填入「${demoCase.label}」，点左侧按钮即可诊断`);
+  }
+
+  function handleRunDemoCase(demoCase: DemoCase) {
+    const nextTags = [...demoCase.tags];
+    setDescription(demoCase.description);
+    setSelectedTags(nextTags);
+    setImages([]);
+    setErrorMsg(null);
+    void callDiagnoseApi({
+      desc: demoCase.description,
+      tags: nextTags,
+      imgs: [],
+      appendRound: false,
+      startFreshSession: true,
+    });
   }
 
   async function callDiagnoseApi(payload: {
     desc: string;
+    tags?: string[];
     imgs: string[];
     history?: HistoryTurn[];
     checkedSteps?: string[];
@@ -103,9 +144,25 @@ export default function WorkbenchPage() {
     skipClarify?: boolean;
     overrideDemoMode?: boolean;
     appendRound?: boolean;
+    startFreshSession?: boolean;
     userFeedbackLabel?: string;
   }): Promise<boolean> {
+    const activeTags = payload.tags ?? selectedTags;
+    const isFollowUp = Boolean(payload.appendRound);
+
+    if (payload.startFreshSession) {
+      setSessionId((id) => id + 1);
+      setPendingClarify(null);
+      setRounds([]);
+      setSessionSnapshot({
+        description: payload.desc,
+        selectedTags: [...activeTags],
+        hadImages: payload.imgs.length > 0,
+      });
+    }
+
     setLoading(true);
+    setIsFollowUpLoading(isFollowUp);
     setErrorMsg(null);
 
     try {
@@ -114,7 +171,7 @@ export default function WorkbenchPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           description: payload.desc,
-          selectedTags,
+          selectedTags: activeTags,
           tools,
           images: payload.imgs,
           history: payload.history ?? [],
@@ -143,7 +200,10 @@ export default function WorkbenchPage() {
       }
 
       setPendingClarify(null);
-      if (payload.appendRound) {
+      if (isFollowUp) {
+        if (payload.imgs.length > 0) {
+          setSessionSnapshot((prev) => ({ ...prev, hadImages: true }));
+        }
         setRounds((prev) => [
           ...prev,
           {
@@ -172,11 +232,12 @@ export default function WorkbenchPage() {
       return true;
     } catch {
       setErrorMsg(
-        "无法连接到本地诊断接口，请确认服务正在运行，或切换右上角“离线演示模式”重试。",
+        "无法连接到诊断接口，请确认网络与服务运行正常，或切换右上角“离线演示”重试。",
       );
       return false;
     } finally {
       setLoading(false);
+      setIsFollowUpLoading(false);
     }
   }
 
@@ -186,12 +247,14 @@ export default function WorkbenchPage() {
       imgs: images,
       overrideDemoMode: overrideDemo,
       appendRound: false,
+      startFreshSession: true,
     });
   }
 
   function handleSubmitClarification(answers: ClarificationAnswer[]) {
     void callDiagnoseApi({
-      desc: description,
+      desc: sessionSnapshot.description || description,
+      tags: sessionSnapshot.selectedTags,
       imgs: images,
       clarificationAnswers: answers,
       skipClarify: true,
@@ -201,7 +264,8 @@ export default function WorkbenchPage() {
 
   function handleSkipClarification() {
     void callDiagnoseApi({
-      desc: description,
+      desc: sessionSnapshot.description || description,
+      tags: sessionSnapshot.selectedTags,
       imgs: images,
       skipClarify: true,
       appendRound: false,
@@ -238,6 +302,7 @@ export default function WorkbenchPage() {
 
     return callDiagnoseApi({
       desc: feedback || "（附上了新的测量照片，请结合前序排查继续判断）",
+      tags: sessionSnapshot.selectedTags,
       imgs: followUpImages,
       history,
       checkedSteps: checkedTitles,
@@ -254,12 +319,12 @@ export default function WorkbenchPage() {
     const updated = saveLogbookEntry({
       title,
       faultInput: {
-        description,
-        selectedTags,
+        description: sessionSnapshot.description || description,
+        selectedTags: sessionSnapshot.selectedTags,
       },
       diagnosis: latest.diagnosis,
       resolutionNote,
-      hadImages: images.length > 0,
+      hadImages: sessionSnapshot.hadImages || images.length > 0,
     });
     setLogbook(updated);
     setSaveModalOpen(false);
@@ -267,6 +332,8 @@ export default function WorkbenchPage() {
   }
 
   const latestRound = rounds[rounds.length - 1];
+  const hasActiveSession = Boolean(pendingClarify) || rounds.length > 0;
+  const showFullSkeleton = loading && !isFollowUpLoading;
 
   return (
     <div className="min-h-screen pb-14">
@@ -278,15 +345,17 @@ export default function WorkbenchPage() {
           showToast(
             next
               ? "已切换到离线演示模式（免 Key 免费体验预设案例）"
-              : "已切换到在线 AI 模式（将调用 .env.local 配置的大模型）",
+              : "已切换到在线 AI 模式（实时调用云端大模型）",
           );
         }}
         logbookCount={logbook.length}
         onOpenLogbook={() => setLogbookOpen(true)}
+        hasActiveSession={hasActiveSession}
+        onNewSession={handleNewSession}
       />
 
       {toastMsg && (
-        <div className="fixed right-5 bottom-5 z-40 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg">
+        <div className="fixed right-5 bottom-5 z-40 flex items-center gap-2 rounded-2xl bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md">
           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
           <span>{toastMsg}</span>
         </div>
@@ -294,7 +363,7 @@ export default function WorkbenchPage() {
 
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
         {demoMode && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/90 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900 shadow-2xs">
             <div className="flex items-center gap-2">
               <FlaskConical className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
@@ -312,8 +381,8 @@ export default function WorkbenchPage() {
         )}
 
         <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* 左侧：输入工作区 */}
-          <div className="lg:col-span-5">
+          {/* 左侧：现代 AI 融合输入区（宽屏固定吸顶，首屏直达按钮） */}
+          <div className="min-w-0 lg:sticky lg:top-22 lg:col-span-5">
             <FaultInputPanel
               description={description}
               onDescriptionChange={setDescription}
@@ -325,14 +394,13 @@ export default function WorkbenchPage() {
               onImagesChange={setImages}
               loading={loading}
               onSubmit={() => handleStartDiagnosis()}
-              onSelectDemoCase={handleSelectDemoCase}
             />
           </div>
 
-          {/* 右侧：智能诊断输出区 */}
-          <div className="lg:col-span-7">
+          {/* 右侧：智能诊断 / 欢迎卡片 / 分阶段骨架屏 */}
+          <div className="min-w-0 lg:col-span-7">
             {errorMsg && (
-              <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+              <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-sm text-rose-900 shadow-2xs">
                 <div className="flex items-start gap-2.5">
                   <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
                   <div className="flex-1">
@@ -350,7 +418,7 @@ export default function WorkbenchPage() {
                             handleStartDiagnosis(true);
                           }
                         }}
-                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-600"
                       >
                         <FlaskConical className="h-3.5 w-3.5" />
                         <span>一键切到离线演示模式立即体验</span>
@@ -361,8 +429,11 @@ export default function WorkbenchPage() {
               </div>
             )}
 
-            {pendingClarify ? (
+            {showFullSkeleton ? (
+              <DiagnosisSkeleton />
+            ) : pendingClarify ? (
               <ClarifyCard
+                key={`clarify-${sessionId}`}
                 clarify={pendingClarify.data}
                 isDemo={pendingClarify.isDemo}
                 loading={loading}
@@ -371,33 +442,26 @@ export default function WorkbenchPage() {
               />
             ) : rounds.length > 0 ? (
               <DiagnosisCard
+                key={`diag-${sessionId}`}
                 rounds={rounds}
+                faultSnapshot={sessionSnapshot}
                 loading={loading}
                 onToggleStep={handleToggleStep}
                 onFollowUp={handleFollowUp}
                 onOpenSaveModal={() => setSaveModalOpen(true)}
+                onCopySuccess={(ok) =>
+                  showToast(
+                    ok
+                      ? "排查报告（Markdown）已复制到剪贴板！"
+                      : "当前浏览器限制了剪贴板访问，可存入经验本后手动复制",
+                  )
+                }
               />
             ) : (
-              <section className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 text-center">
-                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-                  <Cpu className="h-7 w-7" />
-                </div>
-                <h2 className="text-base font-bold text-slate-900">
-                  准备好排查你的下一块板子了吗？
-                </h2>
-                <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-500 sm:text-sm">
-                  在左侧用大白话写下遇到的故障现象（或拖入电路板照片），我会优先给出
-                  <strong className="text-slate-700">电气安全提醒</strong>、
-                  <strong className="text-slate-700">原因概率排序</strong>，以及严格匹配你手头工具的
-                  <strong className="text-slate-700">可勾选排查清单</strong>。
-                </p>
-                <div className="mt-5 flex flex-wrap justify-center gap-2 text-xs text-slate-500">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1">
-                    <Sparkles className="h-3.5 w-3.5 text-blue-500" />
-                    点左侧顶部“一键案例”可 1 秒试玩
-                  </span>
-                </div>
-              </section>
+              <EmptyWorkbench
+                onFillDemoCase={handleFillDemoCase}
+                onRunDemoCase={handleRunDemoCase}
+              />
             )}
           </div>
         </div>
@@ -422,6 +486,11 @@ export default function WorkbenchPage() {
         onDelete={(id) => {
           setLogbook(deleteLogbookEntry(id));
           showToast("已删除该条调试记录");
+        }}
+        onCopyFeedback={(ok) => {
+          if (!ok) {
+            showToast("当前环境拦截了自动复制，请展开详情后手动复制");
+          }
         }}
       />
     </div>

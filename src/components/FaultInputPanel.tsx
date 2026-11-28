@@ -3,20 +3,18 @@
 import { useRef, useState } from "react";
 import {
   Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   Rocket,
   ShieldAlert,
-  Sparkles,
+  Tag,
   Wrench,
   X,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/image-compress";
-import {
-  AVAILABLE_TOOLS,
-  DEMO_CASES,
-  QUICK_TAGS,
-  type DemoCase,
-} from "@/lib/presets";
+import { AVAILABLE_TOOLS, QUICK_TAGS } from "@/lib/presets";
 import { MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/schemas";
 
 interface FaultInputPanelProps {
@@ -30,7 +28,6 @@ interface FaultInputPanelProps {
   onImagesChange: (next: string[]) => void;
   loading: boolean;
   onSubmit: () => void;
-  onSelectDemoCase: (demoCase: DemoCase) => void;
 }
 
 export function FaultInputPanel({
@@ -44,12 +41,12 @@ export function FaultInputPanel({
   onImagesChange,
   loading,
   onSubmit,
-  onSelectDemoCase,
 }: FaultInputPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [tagsExpanded, setTagsExpanded] = useState(false);
 
   const canSubmit =
     !loading &&
@@ -69,7 +66,9 @@ export function FaultInputPanel({
 
     const batch = files.slice(0, remainingSlots);
     if (files.length > remainingSlots) {
-      setUploadError(`单次最多上传 ${MAX_IMAGES} 张图片，已自动取前 ${remainingSlots} 张。`);
+      setUploadError(
+        `单次最多上传 ${MAX_IMAGES} 张图片，已自动选取前 ${remainingSlots} 张。`,
+      );
     }
 
     setCompressing(true);
@@ -105,129 +104,92 @@ export function FaultInputPanel({
     }
   }
 
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && canSubmit) {
+      e.preventDefault();
+      onSubmit();
+    }
+  }
+
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-      {/* 一键体验案例 */}
-      <div className="mb-5">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-          <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-          <span>没思路或想快速试玩？点一个真实调试案例自动填入：</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {DEMO_CASES.map((demoCase) => (
-            <button
-              key={demoCase.id}
-              type="button"
-              onClick={() => onSelectDemoCase(demoCase)}
-              disabled={loading}
-              className="rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-medium text-blue-800 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
-            >
-              {demoCase.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 主入口：自由自然语言描述 */}
-      <div className="mb-4">
-        <div className="mb-1.5 flex items-baseline justify-between">
-          <label
-            htmlFor="fault-description"
-            className="text-sm font-bold text-slate-900"
-          >
-            1. 像跟老师傅说话一样，直接描述故障
-          </label>
-          <span className="font-mono text-xs text-slate-400">
-            {description.length}/{MAX_DESCRIPTION_LENGTH}
-          </span>
-        </div>
-        <p className="mb-2 text-xs text-slate-500">
-          任何冷门或未列出的现象都可以直接写；支持在框内按{" "}
-          <kbd className="rounded border border-slate-200 bg-slate-100 px-1 py-0.5 font-mono text-[11px]">
-            Ctrl+V
-          </kbd>{" "}
-          直接粘贴截图。
-        </p>
-        <textarea
-          id="fault-description"
-          rows={4}
-          maxLength={MAX_DESCRIPTION_LENGTH}
-          value={description}
-          onChange={(e) => onDescriptionChange(e.target.value)}
-          onPaste={handlePaste}
-          placeholder="例如：5V 上电后电源灯不亮，AMS1117 芯片几秒内明显发烫；或者：步进电机上电只嗡嗡抖动不转……"
-          className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-3 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
-        />
-      </div>
-
-      {/* 可选传图 */}
-      <div className="mb-5">
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            if (e.dataTransfer.files?.length) {
-              void handleFiles(e.dataTransfer.files);
-            }
-          }}
-          className={`rounded-xl border border-dashed p-3.5 transition ${
-            dragging
-              ? "border-blue-500 bg-blue-50/70"
-              : "border-slate-300 bg-slate-50/60 hover:border-slate-400"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-slate-600">
-              <Camera className="h-4 w-4 shrink-0 text-slate-500" />
-              <span>
-                可选上传板子照片 / 接线图 / 芯片丝印（最多 {MAX_IMAGES} 张，自动压缩）
-              </span>
+    <section className="space-y-4">
+      {/* 现代 AI 一体化输入盒：首屏一眼直达主按钮 */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (e.dataTransfer.files?.length) {
+            void handleFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`studio-card relative overflow-hidden rounded-3xl transition ${
+          dragging
+            ? "border-blue-500 ring-4 ring-blue-500/15"
+            : "focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-500/10"
+        }`}
+      >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-blue-50/90 backdrop-blur-xs">
+            <div className="rounded-2xl border-2 border-dashed border-blue-500 bg-white px-5 py-3 text-sm font-bold text-blue-700 shadow-sm">
+              松开鼠标即可上传板子/芯片图片（自动压缩）
             </div>
-            <button
-              type="button"
-              disabled={compressing || images.length >= MAX_IMAGES}
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          </div>
+        )}
+
+        <div className="px-5 pt-4 pb-2">
+          <div className="mb-1.5 flex items-center justify-between">
+            <label
+              htmlFor="fault-description"
+              className="text-sm font-bold text-slate-900"
             >
-              {compressing ? "压缩处理中..." : "选择图片"}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files) {
-                  void handleFiles(e.target.files);
-                  e.target.value = "";
-                }
-              }}
-            />
+              描述你遇到的硬件故障
+            </label>
+            <span className="font-mono text-[11px] text-slate-400">
+              {description.length}/{MAX_DESCRIPTION_LENGTH}
+            </span>
           </div>
 
-          <p className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-400">
-            <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>隐私提醒：请勿上传涉及公司保密协议的内部原理图或敏感资料。</span>
-          </p>
+          <textarea
+            id="fault-description"
+            rows={5}
+            maxLength={MAX_DESCRIPTION_LENGTH}
+            value={description}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+            onPaste={handlePaste}
+            onKeyDown={handleKeyDown}
+            placeholder="像跟老师傅说话一样随便写（任何冷门情况都能说）：&#10;例如：5V 上电后电源灯不亮，AMS1117 芯片发烫；支持拖入或 Ctrl+V 直接粘贴板子/芯片截图…"
+            className="w-full resize-none bg-transparent text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none"
+          />
 
-          {uploadError && (
-            <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700">
-              {uploadError}
-            </p>
+          {/* 已选快捷标签展示 */}
+          {selectedTags.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {selectedTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onToggleTag(tag)}
+                  className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
+                >
+                  <span>{tag}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              ))}
+            </div>
           )}
 
+          {/* 图片缩略图条 */}
           {images.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-3">
+            <div className="mt-3 flex flex-wrap gap-2.5">
               {images.map((src, idx) => (
                 <div
                   key={`${idx}-${src.slice(-16)}`}
-                  className="group relative h-20 w-20 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs"
+                  className="group relative h-16 w-16 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xs"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -249,92 +211,154 @@ export function FaultInputPanel({
               ))}
             </div>
           )}
+
+          {uploadError && (
+            <p className="mt-2.5 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700">
+              {uploadError}
+            </p>
+          )}
+        </div>
+
+        {/* 可展开的快捷标签面板 */}
+        {tagsExpanded && (
+          <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+            <p className="mb-2 text-[11px] font-medium text-slate-500">
+              选填快捷标签（不点完全不影响自由输入）：
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_TAGS.map((tag) => {
+                const active = selectedTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => onToggleTag(tag)}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                      active
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                    }`}
+                  >
+                    {active ? `✓ ${tag}` : tag}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 输入盒内置底栏：传图 + 标签开关 + 主诊断按钮 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={compressing || images.length >= MAX_IMAGES}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>
+                {compressing ? "压缩中…" : `传图 ${images.length}/${MAX_IMAGES}`}
+              </span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) {
+                  void handleFiles(e.target.files);
+                  e.target.value = "";
+                }
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => setTagsExpanded((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                tagsExpanded || selectedTags.length > 0
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+              }`}
+            >
+              <Tag className="h-3.5 w-3.5" />
+              <span>
+                快捷标签{selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}
+              </span>
+              {tagsExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={!canSubmit}
+            onClick={onSubmit}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-blue-600/25 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none sm:text-sm"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>诊断中…</span>
+              </>
+            ) : (
+              <>
+                <Rocket className="h-4 w-4" />
+                <span>开始智能诊断</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* 可选快捷标签（绝不卡死用户） */}
-      <div className="mb-5">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-700">
-            2. 懒得打字？可选点几个常用标签（全选填，不点完全不影响）
+      {/* 紧凑型「我的手头工具」胶囊栏 */}
+      <div className="studio-card rounded-2xl px-4 py-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+            <Wrench className="h-3.5 w-3.5 text-blue-600" />
+            <span>我手头的工具</span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            自动记住 · AI 绝不推荐你没有的仪器
           </span>
-          {selectedTags.length > 0 && (
-            <span className="font-mono text-[11px] text-blue-600">
-              已选 {selectedTags.length} 项
-            </span>
-          )}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {QUICK_TAGS.map((tag) => {
-            const active = selectedTags.includes(tag);
+          {AVAILABLE_TOOLS.map((tool) => {
+            const checked = tools.includes(tool);
             return (
               <button
-                key={tag}
+                key={tool}
                 type="button"
-                onClick={() => onToggleTag(tag)}
-                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                  active
-                    ? "border-blue-600 bg-blue-600 text-white shadow-xs"
-                    : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                role="checkbox"
+                aria-checked={checked}
+                onClick={() => onToggleTool(tool)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                  checked
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 shadow-2xs"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
                 }`}
               >
-                {active ? `✓ ${tag}` : tag}
+                {checked && <Check className="h-3 w-3 text-emerald-600" />}
+                <span>{tool}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 手头常用工具（自动记忆） */}
-      <div className="mb-6 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-          <Wrench className="h-3.5 w-3.5 text-blue-600" />
-          <span>3. 我手头的工具（勾一次自动记住，AI 绝不推荐你没有的仪器）</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {AVAILABLE_TOOLS.map((tool) => {
-            const checked = tools.includes(tool);
-            return (
-              <label
-                key={tool}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition select-none ${
-                  checked
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => onToggleTool(tool)}
-                  className="h-3.5 w-3.5 rounded accent-emerald-600"
-                />
-                <span>{tool}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 提交按钮 */}
-      <button
-        type="button"
-        disabled={!canSubmit}
-        onClick={onSubmit}
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
-      >
-        {loading ? (
-          <>
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span>正在结合你的工具清单分析故障原因…</span>
-          </>
-        ) : (
-          <>
-            <Rocket className="h-4 w-4" />
-            <span>开始智能诊断</span>
-          </>
-        )}
-      </button>
+      {/* 轻量隐私提示 */}
+      <p className="flex items-center gap-1.5 px-1 text-[11px] text-slate-400">
+        <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+        <span>
+          图片自动压缩至 ≤1280px · 支持 Ctrl+Enter 快捷提交 · 请勿上传涉及公司保密协议的图纸
+        </span>
+      </p>
     </section>
   );
 }

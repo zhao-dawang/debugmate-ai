@@ -3,6 +3,7 @@ import {
   LOGBOOK_STORAGE_KEY,
   TOOLS_STORAGE_KEY,
   deleteLogbookEntry,
+  exportDiagnosisToMarkdown,
   exportEntryToMarkdown,
   filterLogbookEntries,
   loadLogbook,
@@ -154,6 +155,14 @@ describe("logbook localStorage utilities", () => {
     expect(md).toContain("3.3V 对地连锡短路");
     expect(md).toContain("断电测通断");
     expect(md).toContain("TX/RX 接反了，对调后正常");
+
+    const quickMd = exportDiagnosisToMarkdown(SAMPLE_DIAGNOSIS, {
+      description: "5V上电发烫",
+      selectedTags: ["芯片/板子发烫"],
+    });
+    expect(quickMd).toContain("# 5V 上电电源灯不亮且稳压芯片发烫");
+    expect(quickMd).toContain("请立即断电排查短路");
+    expect(quickMd).toContain("断电测通断");
 
     const afterDelete = deleteLogbookEntry(id, storage);
     expect(afterDelete).toHaveLength(0);

@@ -59,10 +59,15 @@ export function loadAiConfig(
   };
 }
 
+const PLACEHOLDER_KEY_REGEX = /^your_.*_key_here$/i;
+
 export function stripJsonFences(raw: string): string {
   const trimmed = raw.trim();
-  const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return fenceMatch ? fenceMatch[1].trim() : trimmed;
+  const embeddedFence = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (embeddedFence) {
+    return embeddedFence[1].trim();
+  }
+  return trimmed;
 }
 
 function classifyUpstreamError(err: unknown): AiServiceError {
@@ -86,7 +91,7 @@ function classifyUpstreamError(err: unknown): AiServiceError {
       status: 401,
       code: "AI_AUTH_FAILED",
       userMessage:
-        "大模型 API Key 无效或已过期，请检查本地 .env.local 中的 AI_API_KEY 配置；也可先切换右上角“离线演示模式”体验功能。",
+        "大模型 API Key 无效或已过期，请检查本地 .env.local 或云端平台环境变量中的 AI_API_KEY（确认以 sk- 开头、不含多余前缀或空格）；也可先切换右上角“离线演示模式”体验。",
     });
   }
 
@@ -197,13 +202,13 @@ export async function diagnoseWithAi(
 
   if (
     !config.apiKey ||
-    config.apiKey === "your_deepseek_api_key_here"
+    PLACEHOLDER_KEY_REGEX.test(config.apiKey)
   ) {
     throw new AiServiceError({
       status: 503,
       code: "AI_KEY_MISSING",
       userMessage:
-        "尚未配置大模型 API Key：请在项目根目录创建 .env.local 并填入 AI_API_KEY（可参考 .env.example）；你也可以先打开右上角“离线演示模式”免 Key 体验！",
+        "尚未配置大模型 API Key：请在本地 .env.local 或云端平台环境变量中填入 AI_API_KEY；你也可以先打开右上角“离线演示模式”免 Key 体验！",
     });
   }
 

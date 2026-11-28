@@ -5,10 +5,12 @@ import {
   AlertTriangle,
   BookmarkPlus,
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Circle,
+  Copy,
   Loader2,
   MessageSquarePlus,
   Search,
@@ -16,7 +18,9 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { compressImageFile } from "@/lib/image-compress";
+import { exportDiagnosisToMarkdown } from "@/lib/logbook";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_IMAGES,
@@ -33,10 +37,12 @@ export interface DiagnosisRound {
 
 interface DiagnosisCardProps {
   rounds: DiagnosisRound[];
+  faultSnapshot: { description: string; selectedTags: string[] };
   loading: boolean;
   onToggleStep: (roundIndex: number, stepId: string) => void;
   onFollowUp: (feedback: string, images: string[]) => Promise<boolean>;
   onOpenSaveModal: () => void;
+  onCopySuccess?: (ok: boolean) => void;
 }
 
 function likelihoodBadgeClass(likelihood: "高" | "中" | "低"): string {
@@ -51,15 +57,18 @@ function likelihoodBadgeClass(likelihood: "高" | "中" | "低"): string {
 
 export function DiagnosisCard({
   rounds,
+  faultSnapshot,
   loading,
   onToggleStep,
   onFollowUp,
   onOpenSaveModal,
+  onCopySuccess,
 }: DiagnosisCardProps) {
   const [followUpText, setFollowUpText] = useState("");
   const [followUpImages, setFollowUpImages] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
   const [expandedPrevRounds, setExpandedPrevRounds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -84,12 +93,16 @@ export function DiagnosisCard({
 
   async function handleFollowUpFiles(fileList: FileList) {
     setUploadError(null);
+    const files = Array.from(fileList);
     const remaining = MAX_IMAGES - followUpImages.length;
     if (remaining <= 0) {
-      setUploadError(`跟进追问最多附带 ${MAX_IMAGES} 张图片。`);
+      setUploadError(`跟进追问最多附带 ${MAX_IMAGES} 张图片，请先删除一张后再添加。`);
       return;
     }
-    const batch = Array.from(fileList).slice(0, remaining);
+    const batch = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setUploadError(`跟进追问最多附带 ${MAX_IMAGES} 张图片，已自动选取前 ${remaining} 张。`);
+    }
     setCompressing(true);
     try {
       const next = [...followUpImages];
@@ -116,6 +129,16 @@ export function DiagnosisCard({
     }
   }
 
+  async function handleCopyReport() {
+    const md = exportDiagnosisToMarkdown(diagnosis, faultSnapshot);
+    const ok = await copyTextToClipboard(md);
+    if (ok) {
+      setCopiedReport(true);
+      setTimeout(() => setCopiedReport(false), 2000);
+    }
+    onCopySuccess?.(ok);
+  }
+
   return (
     <div className="space-y-4">
       {/* 历史轮次折叠区 */}
@@ -126,7 +149,7 @@ export function DiagnosisCard({
             return (
               <div
                 key={round.roundNumber}
-                className="rounded-xl border border-slate-200 bg-white/80"
+                className="studio-card overflow-hidden rounded-2xl"
               >
                 <button
                   type="button"
@@ -136,7 +159,7 @@ export function DiagnosisCard({
                       [idx]: !prev[idx],
                     }))
                   }
-                  className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-600 transition hover:bg-slate-50/80"
                 >
                   <span className="truncate">
                     历史第 {round.roundNumber} 轮：{round.diagnosis.summary}（已完成{" "}
@@ -149,10 +172,10 @@ export function DiagnosisCard({
                   )}
                 </button>
                 {expanded && (
-                  <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-600 space-y-2">
+                  <div className="space-y-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3 text-xs text-slate-600">
                     {round.userFeedback && (
-                      <p className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-slate-700">
-                        <span className="font-semibold">当时反馈：</span>
+                      <p className="rounded-xl bg-white px-3 py-2 text-slate-700">
+                        <span className="font-semibold">当时输入：</span>
                         {round.userFeedback}
                       </p>
                     )}
@@ -179,36 +202,56 @@ export function DiagnosisCard({
       )}
 
       {/* 最新一轮主诊断卡片 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="mb-1 flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-blue-600 px-2 py-0.5 text-xs font-bold text-white">
+      <section className="studio-card rounded-3xl p-6 sm:p-7">
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
                 第 {latestRound.roundNumber} 轮诊断
               </span>
               {latestRound.isDemo && (
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
                   示例演示数据
                 </span>
               )}
             </div>
-            <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+            <h2 className="text-lg font-bold tracking-tight text-slate-900">
               {diagnosis.summary}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenSaveModal}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-100"
-          >
-            <BookmarkPlus className="h-4 w-4" />
-            <span>存进我的经验本</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyReport()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+            >
+              {copiedReport ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <span className="text-emerald-700">已复制报告</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>复制排查报告</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSaveModal}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-100"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5" />
+              <span>存进经验本</span>
+            </button>
+          </div>
         </div>
 
         {/* ⚡ 安全提醒 */}
-        <div className="mb-5 rounded-xl border-l-4 border-amber-500 bg-amber-50/90 p-4">
+        <div className="mb-6 rounded-2xl border border-amber-200/90 border-l-4 border-l-amber-500 bg-gradient-to-r from-amber-50/90 to-orange-50/40 p-4">
           <div className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-amber-950">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
             <span>安全提醒（动手前先看！）</span>
@@ -222,27 +265,32 @@ export function DiagnosisCard({
 
         {/* 🔍 最可能原因排序 */}
         <div className="mb-6">
-          <div className="mb-2.5 flex items-center gap-1.5 text-sm font-bold text-slate-900">
+          <div className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
             <Search className="h-4 w-4 text-blue-600" />
-            <span>最可能的故障原因（按概率从高到低）</span>
+            <span>最可能的故障原因（按概率排序）</span>
           </div>
           <div className="grid gap-2.5">
             {diagnosis.probableCauses.map((cause, idx) => (
               <div
                 key={`${cause.title}-${idx}`}
-                className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+                className="rounded-2xl border border-slate-200/85 bg-slate-50/60 p-4 transition hover:bg-slate-50"
               >
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    {idx + 1}. {cause.title}
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 font-mono text-[11px] font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {cause.title}
+                    </h3>
+                  </div>
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-xs font-bold ${likelihoodBadgeClass(cause.likelihood)}`}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${likelihoodBadgeClass(cause.likelihood)}`}
                   >
                     概率：{cause.likelihood}
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+                <p className="pl-7 text-xs leading-relaxed text-slate-600 sm:text-sm">
                   {cause.reason}
                 </p>
               </div>
@@ -250,19 +298,19 @@ export function DiagnosisCard({
           </div>
         </div>
 
-        {/* ✅ 一步步可勾选排查清单 */}
+        {/* ✅ 逐步排查清单 */}
         <div className="mb-6">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
-              ✅ 逐步排查清单（做完一步勾一步）
+              逐步排查清单（做完一步勾一步）
             </h3>
-            <span className="font-mono text-xs font-semibold text-emerald-700">
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700">
               已完成 {completedCount}/{diagnosis.steps.length} 步
             </span>
           </div>
-          <div className="mb-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+          <div className="mb-3.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -273,10 +321,10 @@ export function DiagnosisCard({
               return (
                 <div
                   key={step.id}
-                  className={`rounded-xl border p-4 transition ${
+                  className={`rounded-2xl border p-4 transition ${
                     checked
-                      ? "border-emerald-200 bg-emerald-50/50"
-                      : "border-slate-200 bg-white hover:border-blue-200"
+                      ? "border-emerald-200 bg-emerald-50/45"
+                      : "border-slate-200/90 bg-white hover:border-blue-200 hover:shadow-2xs"
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -284,7 +332,7 @@ export function DiagnosisCard({
                       type="button"
                       aria-label={`标记步骤 ${idx + 1} 为${checked ? "未完成" : "已完成"}`}
                       onClick={() => onToggleStep(latestIndex, step.id)}
-                      className="mt-0.5 shrink-0 text-slate-400 transition hover:text-emerald-600"
+                      className="mt-0.5 shrink-0 text-slate-300 transition hover:text-emerald-600"
                     >
                       {checked ? (
                         <CheckCircle2 className="h-5 w-5 text-emerald-600" />
@@ -303,20 +351,20 @@ export function DiagnosisCard({
                         >
                           步骤 {idx + 1}：{step.title}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
                           <Wrench className="h-3 w-3 text-slate-500" />
                           {step.toolNeeded}
                         </span>
                       </div>
-                      <p className="mb-2.5 text-xs leading-relaxed text-slate-700 sm:text-sm">
+                      <p className="mb-3 text-xs leading-relaxed text-slate-700 sm:text-sm">
                         {step.instruction}
                       </p>
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <div className="rounded-lg bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950">
+                        <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-950">
                           <span className="font-bold text-emerald-800">正常参考：</span>
                           {step.expectedNormal}
                         </div>
-                        <div className="rounded-lg bg-rose-50/70 px-3 py-2 text-xs text-rose-950">
+                        <div className="rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-2 text-xs text-rose-950">
                           <span className="font-bold text-rose-800">异常说明：</span>
                           {step.ifAbnormal}
                         </div>
@@ -330,60 +378,68 @@ export function DiagnosisCard({
         </div>
 
         {/* 💬 汇报测量结果，继续下一步 */}
-        <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4">
-          <div className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <MessageSquarePlus className="h-4 w-4 text-blue-600" />
-            <span>汇报测量结果，让 AI 给你下一步</span>
-          </div>
-          <p className="mb-3 text-xs text-slate-600">{diagnosis.nextPromptHint}</p>
-
-          <textarea
-            rows={2}
-            maxLength={MAX_DESCRIPTION_LENGTH}
-            value={followUpText}
-            onChange={(e) => setFollowUpText(e.target.value)}
-            placeholder="例如：断电测了 3.3V-GND 没短路，但上电测稳压输出只有 1.2V，芯片还是很烫……"
-            className="mb-2.5 w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none sm:text-sm"
-          />
-
-          {uploadError && (
-            <p className="mb-2 text-xs font-medium text-rose-700">{uploadError}</p>
-          )}
-
-          {followUpImages.length > 0 && (
-            <div className="mb-2.5 flex flex-wrap gap-2">
-              {followUpImages.map((src, idx) => (
-                <div
-                  key={idx}
-                  className="relative h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-white"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="追问附图" className="h-full w-full object-cover" />
-                  <button
-                    type="button"
-                    aria-label="移除追问图片"
-                    onClick={() =>
-                      setFollowUpImages((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/75 text-white"
-                  >
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                </div>
-              ))}
+        <div className="overflow-hidden rounded-2xl border border-blue-200/80 bg-blue-50/35">
+          <div className="px-4 pt-4 pb-2">
+            <div className="mb-1 flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <MessageSquarePlus className="h-4 w-4 text-blue-600" />
+              <span>汇报测量结果，让 AI 给你下一步</span>
             </div>
-          )}
+            <p className="mb-2.5 text-xs text-slate-600">
+              {diagnosis.nextPromptHint}
+            </p>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <textarea
+              rows={2}
+              maxLength={MAX_DESCRIPTION_LENGTH}
+              value={followUpText}
+              onChange={(e) => setFollowUpText(e.target.value)}
+              placeholder="例如：断电测了 3.3V-GND 没短路，但上电测稳压输出只有 1.2V，芯片还是很烫……"
+              className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none sm:text-sm"
+            />
+
+            {uploadError && (
+              <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700">
+                {uploadError}
+              </p>
+            )}
+
+            {followUpImages.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {followUpImages.map((src, idx) => (
+                  <div
+                    key={idx}
+                    className="relative h-14 w-14 overflow-hidden rounded-xl border border-slate-200 bg-white"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt="追问附图" className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      aria-label="移除追问图片"
+                      onClick={() =>
+                        setFollowUpImages((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/75 text-white"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-100/80 bg-white/60 px-4 py-2.5">
+            <div>
               <button
                 type="button"
                 disabled={compressing || followUpImages.length >= MAX_IMAGES}
                 onClick={() => fileRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
               >
                 <Camera className="h-3.5 w-3.5" />
-                <span>{compressing ? "压缩中..." : "附新照片"}</span>
+                <span>
+                  {compressing ? "压缩中…" : `附新照片 ${followUpImages.length}/${MAX_IMAGES}`}
+                </span>
               </button>
               <input
                 ref={fileRef}
@@ -403,7 +459,7 @@ export function DiagnosisCard({
             <button
               type="button"
               disabled={!canSendFollowUp}
-              onClick={handleSubmitFollowUp}
+              onClick={() => void handleSubmitFollowUp()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:text-sm"
             >
               {loading ? (
