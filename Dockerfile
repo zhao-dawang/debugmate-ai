@@ -1,15 +1,17 @@
 # syntax=docker/dockerfile:1
 
-# 阶段 1：安装依赖
+# 阶段 1：安装依赖（优先走国内 npmmirror 镜像加速，避免魔搭构建超时，失败自动回退官方源）
 FROM node:24-alpine AS deps
 WORKDIR /app
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
 RUN corepack enable && corepack prepare pnpm@11.7.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --registry=https://registry.npmmirror.com || pnpm install --frozen-lockfile
 
 # 阶段 2：编译 Next.js standalone 精简产物
 FROM node:24-alpine AS builder
 WORKDIR /app
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
 RUN corepack enable && corepack prepare pnpm@11.7.0 --activate
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
