@@ -163,6 +163,13 @@ describe("presets & Demo Mode", () => {
         for (const step of res.steps) {
           expect(["万用表", "目视/无需工具"]).toContain(step.toolNeeded);
         }
+        if (demoCase.id === "uart-silent") {
+          expect(res.summary).toContain("串口");
+        } else if (demoCase.id === "stepper-vibrate") {
+          expect(res.summary).toContain("步进电机");
+        } else if (demoCase.id === "power-hot") {
+          expect(res.summary).toContain("发烫");
+        }
       }
     }
   });

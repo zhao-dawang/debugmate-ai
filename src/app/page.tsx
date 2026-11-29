@@ -1,22 +1,32 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, FlaskConical } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FlaskConical,
+  PencilLine,
+  Plus,
+  Wrench,
+} from "lucide-react";
 import { ClarifyCard } from "@/components/ClarifyCard";
 import { DiagnosisCard, type DiagnosisRound } from "@/components/DiagnosisCard";
 import {
   DiagnosisSkeleton,
   type StreamProgressState,
 } from "@/components/DiagnosisSkeleton";
-import { EmptyWorkbench } from "@/components/EmptyWorkbench";
-import { FaultInputPanel } from "@/components/FaultInputPanel";
-import { Header } from "@/components/Header";
-import { LogbookDrawer } from "@/components/LogbookDrawer";
+import { Footer } from "@/components/Footer";
+import { Header, type SiteSection } from "@/components/Header";
+import { HeroComposer } from "@/components/HeroComposer";
+import { HomeShowcase } from "@/components/HomeShowcase";
+import { KnowledgeView } from "@/components/KnowledgeView";
+import { LogbookView } from "@/components/LogbookView";
 import { SaveLogModal } from "@/components/SaveLogModal";
 import {
   buildFollowUpHistory,
   buildRoundOneContext,
 } from "@/lib/conversation";
+import type { HardwareGuide } from "@/lib/knowledge";
 import {
   deleteLogbookEntry,
   loadLogbook,
@@ -45,9 +55,11 @@ interface SessionSnapshot {
   hadImages: boolean;
 }
 
-export default function WorkbenchPage() {
+export default function DebugMateWebsitePage() {
+  const [activeSection, setActiveSection] = useState<SiteSection>("home");
   const [demoMode, setDemoMode] = useState(false);
   const [speedMode, setSpeedMode] = useState<SpeedMode>("fast");
+
   const [description, setDescription] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tools, setTools] = useState<string[]>([...DEFAULT_TOOLS]);
@@ -59,6 +71,7 @@ export default function WorkbenchPage() {
     selectedTags: [],
     hadImages: false,
   });
+  const [editingPromptInWorkbench, setEditingPromptInWorkbench] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [isFollowUpLoading, setIsFollowUpLoading] = useState(false);
@@ -75,14 +88,19 @@ export default function WorkbenchPage() {
   const [rounds, setRounds] = useState<DiagnosisRound[]>([]);
 
   const [logbook, setLogbook] = useState<LogbookEntry[]>([]);
-  const [logbookOpen, setLogbookOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
 
-  // 客户端挂载后再从 localStorage 同步工具与经验本，避免 SSR/CSR Hydration 不一致
   useEffect(() => {
     setTools(loadSavedTools());
     setLogbook(loadLogbook());
   }, []);
+
+  function navigateTo(section: SiteSection) {
+    setActiveSection(section);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
 
   function showToast(msg: string) {
     setToastMsg(msg);
@@ -107,7 +125,7 @@ export default function WorkbenchPage() {
     });
   }
 
-  function handleNewSession() {
+  function handleNewSession(goHome = false) {
     setSessionId((id) => id + 1);
     setDescription("");
     setSelectedTags([]);
@@ -116,26 +134,41 @@ export default function WorkbenchPage() {
     setRounds([]);
     setStreamState(null);
     setErrorMsg(null);
+    setEditingPromptInWorkbench(false);
     setSessionSnapshot({ description: "", selectedTags: [], hadImages: false });
-    showToast("已开启全新排查工作台");
+    if (goHome) {
+      navigateTo("home");
+    }
+    showToast("已开启全新排查");
   }
 
-  function handleFillDemoCase(demoCase: DemoCase) {
-    setDescription(demoCase.description);
-    setSelectedTags([...demoCase.tags]);
-    setImages([]);
-    setErrorMsg(null);
-    showToast(`已填入「${demoCase.label}」，点左侧按钮即可诊断`);
-  }
-
-  function handleRunDemoCase(demoCase: DemoCase) {
+  function handleQuickRunCase(demoCase: DemoCase) {
     const nextTags = [...demoCase.tags];
     setDescription(demoCase.description);
     setSelectedTags(nextTags);
     setImages([]);
     setErrorMsg(null);
+    setEditingPromptInWorkbench(false);
+    navigateTo("workbench");
     void callDiagnoseApi({
       desc: demoCase.description,
+      tags: nextTags,
+      imgs: [],
+      appendRound: false,
+      startFreshSession: true,
+    });
+  }
+
+  function handleStartFromGuide(guide: HardwareGuide) {
+    const nextTags = [...guide.tags];
+    setDescription(guide.promptTemplate);
+    setSelectedTags(nextTags);
+    setImages([]);
+    setErrorMsg(null);
+    setEditingPromptInWorkbench(false);
+    navigateTo("workbench");
+    void callDiagnoseApi({
+      desc: guide.promptTemplate,
       tags: nextTags,
       imgs: [],
       appendRound: false,
@@ -399,6 +432,8 @@ export default function WorkbenchPage() {
   }
 
   function handleStartDiagnosis(overrideDemo?: boolean) {
+    setEditingPromptInWorkbench(false);
+    navigateTo("workbench");
     void callDiagnoseApi({
       desc: description,
       imgs: images,
@@ -485,7 +520,7 @@ export default function WorkbenchPage() {
     });
     setLogbook(updated);
     setSaveModalOpen(false);
-    showToast("已保存到「我的调试经验本」！");
+    showToast("已保存到「我的经验本」！");
   }
 
   const latestRound = rounds[rounds.length - 1];
@@ -493,8 +528,10 @@ export default function WorkbenchPage() {
   const showFullSkeleton = loading && !isFollowUpLoading;
 
   return (
-    <div className="min-h-screen pb-14">
+    <div className="flex min-h-screen flex-col">
       <Header
+        activeSection={activeSection}
+        onNavigate={navigateTo}
         demoMode={demoMode}
         onToggleDemoMode={(next) => {
           setDemoMode(next);
@@ -506,9 +543,7 @@ export default function WorkbenchPage() {
           );
         }}
         logbookCount={logbook.length}
-        onOpenLogbook={() => setLogbookOpen(true)}
         hasActiveSession={hasActiveSession}
-        onNewSession={handleNewSession}
       />
 
       {toastMsg && (
@@ -518,29 +553,29 @@ export default function WorkbenchPage() {
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-        {demoMode && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/90 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900 shadow-2xs">
-            <div className="flex items-center gap-2">
-              <FlaskConical className="h-4 w-4 shrink-0 text-amber-600" />
-              <span>
-                当前处于<strong>离线演示模式</strong>：不消耗任何 API 额度，可直接体验预设案例与完整交互流程。
-              </span>
-            </div>
+      {demoMode && (
+        <div className="border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-center text-xs text-amber-900">
+          <span className="inline-flex items-center gap-1.5">
+            <FlaskConical className="h-3.5 w-3.5 text-amber-600" />
+            <span>
+              当前为<strong>离线演示模式</strong>（不消耗 API 额度，预设案例免费试玩）
+            </span>
             <button
               type="button"
               onClick={() => setDemoMode(false)}
-              className="font-bold text-amber-800 underline hover:text-amber-950"
+              className="ml-2 font-bold text-amber-800 underline hover:text-amber-950"
             >
               切回在线 AI
             </button>
-          </div>
-        )}
+          </span>
+        </div>
+      )}
 
-        <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* 左侧：现代 AI 融合输入区（宽屏吸顶，首屏直达按钮） */}
-          <div className="min-w-0 lg:sticky lg:top-22 lg:col-span-5">
-            <FaultInputPanel
+      <main className="flex-1">
+        {/* 视图 1：现代大气官网首页 */}
+        {activeSection === "home" && (
+          <div className="px-4 pt-12 sm:px-6 sm:pt-16">
+            <HeroComposer
               description={description}
               onDescriptionChange={setDescription}
               selectedTags={selectedTags}
@@ -560,81 +595,199 @@ export default function WorkbenchPage() {
               }}
               loading={loading}
               onSubmit={() => handleStartDiagnosis()}
+              onQuickRunCase={handleQuickRunCase}
+            />
+
+            <HomeShowcase
+              onStartFromGuide={handleStartFromGuide}
+              onOpenKnowledge={() => navigateTo("knowledge")}
             />
           </div>
+        )}
 
-          {/* 右侧：智能诊断 / 欢迎卡片 / 实时流式进度 */}
-          <div className="min-w-0 lg:col-span-7">
-            {errorMsg && (
-              <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-sm text-rose-900 shadow-2xs">
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-                  <div className="flex-1">
-                    <p className="font-bold">本次诊断未能完成</p>
-                    <p className="mt-1 text-xs leading-relaxed text-rose-800 sm:text-sm">
-                      {errorMsg}
+        {/* 视图 2：居中专注式排错工作台（像 Perplexity / Kimi 的结果阅读体验） */}
+        {activeSection === "workbench" && (
+          <div className="mx-auto max-w-4xl px-4 pt-8 sm:px-6">
+            {/* 若当前还没有活跃会话且没在加载，展示清爽的居中输入框 */}
+            {!hasActiveSession && !showFullSkeleton ? (
+              <div className="pt-4">
+                <div className="mb-6 text-center">
+                  <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+                    排错工作台
+                  </h1>
+                  <p className="mt-1 text-sm text-slate-500">
+                    输入故障现象或上传电路板照片，马上生成结构化排查清单
+                  </p>
+                </div>
+                <HeroComposer
+                  description={description}
+                  onDescriptionChange={setDescription}
+                  selectedTags={selectedTags}
+                  onToggleTag={handleToggleTag}
+                  tools={tools}
+                  onToggleTool={handleToggleTool}
+                  images={images}
+                  onImagesChange={setImages}
+                  speedMode={speedMode}
+                  onSpeedModeChange={setSpeedMode}
+                  loading={loading}
+                  onSubmit={() => handleStartDiagnosis()}
+                  onQuickRunCase={handleQuickRunCase}
+                />
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {/* 顶部精简当前问题上下文条 */}
+                <div className="studio-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                      <span className="font-bold text-slate-600">当前排查问题</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <Wrench className="h-3 w-3" />
+                        {tools.length > 0 ? tools.join(" · ") : "仅目视检查"}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                      {sessionSnapshot.description || "（通过现场图片发起排查）"}
                     </p>
-                    {!demoMode && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDemoMode(true);
-                          setErrorMsg(null);
-                          if (description.trim().length > 0 || images.length > 0) {
-                            handleStartDiagnosis(true);
-                          }
-                        }}
-                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-600"
-                      >
-                        <FlaskConical className="h-3.5 w-3.5" />
-                        <span>一键切到离线演示模式立即体验</span>
-                      </button>
-                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPromptInWorkbench((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+                    >
+                      <PencilLine className="h-3.5 w-3.5" />
+                      <span>{editingPromptInWorkbench ? "收起编辑" : "修改重测"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNewSession(false)}
+                      className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>新建排查</span>
+                    </button>
                   </div>
                 </div>
+
+                {editingPromptInWorkbench && (
+                  <HeroComposer
+                    compact
+                    description={description}
+                    onDescriptionChange={setDescription}
+                    selectedTags={selectedTags}
+                    onToggleTag={handleToggleTag}
+                    tools={tools}
+                    onToggleTool={handleToggleTool}
+                    images={images}
+                    onImagesChange={setImages}
+                    speedMode={speedMode}
+                    onSpeedModeChange={setSpeedMode}
+                    loading={loading}
+                    onSubmit={() => handleStartDiagnosis()}
+                    onQuickRunCase={handleQuickRunCase}
+                  />
+                )}
+
+                {errorMsg && (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-sm text-rose-900">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                      <div className="flex-1">
+                        <p className="font-bold">本次诊断未能完成</p>
+                        <p className="mt-1 text-xs leading-relaxed text-rose-800 sm:text-sm">
+                          {errorMsg}
+                        </p>
+                        {!demoMode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDemoMode(true);
+                              setErrorMsg(null);
+                              if (
+                                description.trim().length > 0 ||
+                                images.length > 0
+                              ) {
+                                handleStartDiagnosis(true);
+                              }
+                            }}
+                            className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                          >
+                            <FlaskConical className="h-3.5 w-3.5" />
+                            <span>一键切到离线演示模式体验</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {showFullSkeleton ? (
+                  <DiagnosisSkeleton
+                    speedMode={speedMode}
+                    streamState={streamState}
+                  />
+                ) : pendingClarify ? (
+                  <ClarifyCard
+                    key={`clarify-${sessionId}`}
+                    clarify={pendingClarify.data}
+                    isDemo={pendingClarify.isDemo}
+                    loading={loading}
+                    onSubmitAnswers={handleSubmitClarification}
+                    onSkip={handleSkipClarification}
+                  />
+                ) : rounds.length > 0 ? (
+                  <DiagnosisCard
+                    key={`diag-${sessionId}`}
+                    rounds={rounds}
+                    faultSnapshot={sessionSnapshot}
+                    loading={loading}
+                    onToggleStep={handleToggleStep}
+                    onFollowUp={handleFollowUp}
+                    onOpenSaveModal={() => setSaveModalOpen(true)}
+                    onCopySuccess={(ok) =>
+                      showToast(
+                        ok
+                          ? "排查报告（Markdown）已复制到剪贴板！"
+                          : "当前浏览器限制了剪贴板访问，可存入经验本后手动复制",
+                      )
+                    }
+                  />
+                ) : null}
               </div>
             )}
-
-            {showFullSkeleton ? (
-              <DiagnosisSkeleton
-                speedMode={speedMode}
-                streamState={streamState}
-              />
-            ) : pendingClarify ? (
-              <ClarifyCard
-                key={`clarify-${sessionId}`}
-                clarify={pendingClarify.data}
-                isDemo={pendingClarify.isDemo}
-                loading={loading}
-                onSubmitAnswers={handleSubmitClarification}
-                onSkip={handleSkipClarification}
-              />
-            ) : rounds.length > 0 ? (
-              <DiagnosisCard
-                key={`diag-${sessionId}`}
-                rounds={rounds}
-                faultSnapshot={sessionSnapshot}
-                loading={loading}
-                onToggleStep={handleToggleStep}
-                onFollowUp={handleFollowUp}
-                onOpenSaveModal={() => setSaveModalOpen(true)}
-                onCopySuccess={(ok) =>
-                  showToast(
-                    ok
-                      ? "排查报告（Markdown）已复制到剪贴板！"
-                      : "当前浏览器限制了剪贴板访问，可存入经验本后手动复制",
-                  )
-                }
-              />
-            ) : (
-              <EmptyWorkbench
-                onFillDemoCase={handleFillDemoCase}
-                onRunDemoCase={handleRunDemoCase}
-              />
-            )}
           </div>
-        </div>
+        )}
+
+        {/* 视图 3：硬件故障百科 */}
+        {activeSection === "knowledge" && (
+          <KnowledgeView onStartFromGuide={handleStartFromGuide} />
+        )}
+
+        {/* 视图 4：我的调试经验本全屏页 */}
+        {activeSection === "logbook" && (
+          <LogbookView
+            entries={logbook}
+            onUpdateNote={(id, note) => {
+              setLogbook(updateLogbookNote(id, note));
+              showToast("解决备注已更新");
+            }}
+            onDelete={(id) => {
+              setLogbook(deleteLogbookEntry(id));
+              showToast("已删除该条调试记录");
+            }}
+            onGoDiagnose={() => navigateTo("home")}
+            onCopyFeedback={(ok) => {
+              if (!ok) {
+                showToast("当前环境拦截了自动复制，请展开详情后手动复制");
+              }
+            }}
+          />
+        )}
       </main>
+
+      <Footer onNavigate={navigateTo} />
 
       {saveModalOpen && latestRound && (
         <SaveLogModal
@@ -643,25 +796,6 @@ export default function WorkbenchPage() {
           onClose={() => setSaveModalOpen(false)}
         />
       )}
-
-      <LogbookDrawer
-        open={logbookOpen}
-        entries={logbook}
-        onClose={() => setLogbookOpen(false)}
-        onUpdateNote={(id, note) => {
-          setLogbook(updateLogbookNote(id, note));
-          showToast("解决备注已更新");
-        }}
-        onDelete={(id) => {
-          setLogbook(deleteLogbookEntry(id));
-          showToast("已删除该条调试记录");
-        }}
-        onCopyFeedback={(ok) => {
-          if (!ok) {
-            showToast("当前环境拦截了自动复制，请展开详情后手动复制");
-          }
-        }}
-      />
     </div>
   );
 }

@@ -58,7 +58,7 @@ flowchart LR
 - **框架与语言**：Next.js 15 (App Router) + React 19 + TypeScript
 - **样式与图标**：Tailwind CSS v4 + Lucide React
 - **大模型与校验**：`openai` SDK（兼容 DeepSeek / 智谱 / 阿里云百炼）+ `zod`
-- **自动化测试**：Vitest（40 项单元与接口集成测试，覆盖 Schema 校验、Prompt 工具约束、Fast/Deep 双模式路由、SSE 流式增量预览、JSON 纠错重试、多轮上下文保留、错误映射、IP 限流、API 集成与本地经验本）
+- **自动化测试**：Vitest（42 项单元与接口集成测试，覆盖 Schema 校验、Prompt 工具约束、Fast/Deep 双模式路由、SSE 流式增量预览、硬件故障百科检索、JSON 纠错重试、多轮上下文保留、错误映射、IP 限流、API 集成与本地经验本）
 
 ---
 
@@ -109,7 +109,7 @@ pnpm build      # 执行生产构建
 本项目根目录已内置多阶段精简 `Dockerfile`（默认监听魔搭标准端口 `7860`）以及 GitHub Actions 自动化流水线（[ci-and-sync-modelscope.yml](.github/workflows/ci-and-sync-modelscope.yml)）：
 1. 在魔搭社区创建 Docker 类型创空间，在创空间「设置 → 明文/密文变量」中配置 `AI_BASE_URL`、`AI_MODEL`、`RATE_LIMIT_MAX_PER_HOUR` 和密文 `AI_API_KEY`；
 2. 在 GitHub 仓库「Settings → Secrets and variables → Actions」新增加密密钥 `MODELSCOPE_TOKEN`（填入魔搭访问令牌）；
-3. 以后每次推送代码到 GitHub `main` 分支，GitHub Actions 会自动执行 **Typecheck → 35 项测试 → Linux Standalone 构建**，全部通过后自动同步推送到魔搭 `master` 触发无感更新上线！
+3. 以后每次推送代码到 GitHub `main` 分支，GitHub Actions 会自动执行 **Typecheck → 42 项测试 → Linux Standalone 构建**，全部通过后自动同步推送代码至魔搭 `master`（如需立即刷新容器，在魔搭「空间管理」点击一次「重新部署」即可生效）。
 
 ### 路径 B：部署到 Vercel（GitHub 一键自动部署）
 1. 在 [Vercel](https://vercel.com) 导入本 GitHub 仓库；
