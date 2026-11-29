@@ -12,7 +12,6 @@ import {
   ChevronUp,
   Circle,
   Copy,
-  Image as ImageIcon,
   Loader2,
   MessageSquarePlus,
   Search,
@@ -23,6 +22,7 @@ import {
 } from "lucide-react";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { compressImageFile } from "@/lib/image-compress";
+import { ImageSourceSheet } from "./ImageSourceSheet";
 import { exportDiagnosisToMarkdown } from "@/lib/logbook";
 import {
   MAX_DESCRIPTION_LENGTH,
@@ -74,6 +74,7 @@ export function DiagnosisCard({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
+  const [imageSheetOpen, setImageSheetOpen] = useState(false);
   const [expandedPrevRounds, setExpandedPrevRounds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
@@ -96,6 +97,17 @@ export function DiagnosisCard({
     !loading &&
     !compressing &&
     (followUpText.trim().length > 0 || followUpImages.length > 0);
+
+  function handleOpenFollowUpImagePicker() {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 767px)").matches
+    ) {
+      setImageSheetOpen(true);
+      return;
+    }
+    fileRef.current?.click();
+  }
 
   async function handleFollowUpFiles(fileList: FileList) {
     setUploadError(null);
@@ -451,15 +463,19 @@ export function DiagnosisCard({
           </div>
 
           <div className="flex flex-col gap-2 border-t border-blue-100/80 bg-white/60 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div>
               <button
                 type="button"
                 disabled={compressing || followUpImages.length >= MAX_IMAGES}
-                onClick={() => cameraRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/75 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50 md:hidden"
+                onClick={handleOpenFollowUpImagePicker}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
               >
                 <Camera className="h-3.5 w-3.5" />
-                <span>{compressing ? "压缩中…" : "拍照"}</span>
+                <span>
+                  {compressing
+                    ? "压缩中…"
+                    : `附新照片 ${followUpImages.length}/${MAX_IMAGES}`}
+                </span>
               </button>
               <input
                 ref={cameraRef}
@@ -475,22 +491,6 @@ export function DiagnosisCard({
                   }
                 }}
               />
-
-              <button
-                type="button"
-                disabled={compressing || followUpImages.length >= MAX_IMAGES}
-                onClick={() => fileRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-              >
-                <ImageIcon className="h-3.5 w-3.5 md:hidden" />
-                <Camera className="hidden h-3.5 w-3.5 md:inline" />
-                <span className="md:hidden">
-                  {compressing ? "压缩中…" : `相册 ${followUpImages.length}/${MAX_IMAGES}`}
-                </span>
-                <span className="hidden md:inline">
-                  {compressing ? "压缩中…" : `附新照片 ${followUpImages.length}/${MAX_IMAGES}`}
-                </span>
-              </button>
               <input
                 ref={fileRef}
                 type="file"
@@ -528,6 +528,14 @@ export function DiagnosisCard({
           </div>
         </div>
       </section>
+
+      <ImageSourceSheet
+        open={imageSheetOpen}
+        remainingSlots={Math.max(0, MAX_IMAGES - followUpImages.length)}
+        onPickCamera={() => cameraRef.current?.click()}
+        onPickGallery={() => fileRef.current?.click()}
+        onClose={() => setImageSheetOpen(false)}
+      />
     </div>
   );
 }
