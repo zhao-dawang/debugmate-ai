@@ -9,8 +9,8 @@ interface FooterProps {
 
 export function Footer({ onNavigate }: FooterProps) {
   return (
-    <footer className="mt-16 border-t border-slate-200/70 bg-white/60">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-slate-400 sm:px-6">
+    <footer className="mt-12 border-t border-slate-200/70 bg-white/60 sm:mt-16">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-3.5 py-5 text-xs text-slate-400 sm:gap-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-semibold text-slate-600">DebugMate</span>
           <span>·</span>

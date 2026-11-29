@@ -547,34 +547,36 @@ export default function DebugMateWebsitePage() {
       />
 
       {toastMsg && (
-        <div className="fixed right-5 bottom-5 z-40 flex items-center gap-2 rounded-2xl bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+        <div className="fixed inset-x-3.5 bottom-4 z-40 flex items-center justify-center gap-2 rounded-2xl bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md sm:inset-x-auto sm:right-5 sm:bottom-5">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {demoMode && (
-        <div className="border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-center text-xs text-amber-900">
-          <span className="inline-flex items-center gap-1.5">
-            <FlaskConical className="h-3.5 w-3.5 text-amber-600" />
-            <span>
-              当前为<strong>离线演示模式</strong>（不消耗 API 额度，预设案例免费试玩）
+        <div className="border-b border-amber-200/80 bg-amber-50/90 px-3.5 py-2 text-xs text-amber-900 sm:px-4">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center">
+            <span className="inline-flex items-center gap-1.5">
+              <FlaskConical className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span>
+                当前为<strong>离线演示模式</strong>（免 Key 免费试玩）
+              </span>
             </span>
             <button
               type="button"
               onClick={() => setDemoMode(false)}
-              className="ml-2 font-bold text-amber-800 underline hover:text-amber-950"
+              className="shrink-0 whitespace-nowrap font-bold text-amber-800 underline hover:text-amber-950"
             >
               切回在线 AI
             </button>
-          </span>
+          </div>
         </div>
       )}
 
       <main className="flex-1">
         {/* 视图 1：现代大气官网首页 */}
         {activeSection === "home" && (
-          <div className="px-4 pt-12 sm:px-6 sm:pt-16">
+          <div className="px-3.5 pt-7 sm:px-6 sm:pt-16">
             <HeroComposer
               description={description}
               onDescriptionChange={setDescription}
@@ -607,7 +609,7 @@ export default function DebugMateWebsitePage() {
 
         {/* 视图 2：居中专注式排错工作台（像 Perplexity / Kimi 的结果阅读体验） */}
         {activeSection === "workbench" && (
-          <div className="mx-auto max-w-4xl px-4 pt-8 sm:px-6">
+          <div className="mx-auto max-w-4xl px-3.5 pt-5 sm:px-6 sm:pt-8">
             {/* 若当前还没有活跃会话且没在加载，展示清爽的居中输入框 */}
             {!hasActiveSession && !showFullSkeleton ? (
               <div className="pt-4">
@@ -638,7 +640,7 @@ export default function DebugMateWebsitePage() {
             ) : (
               <div className="space-y-5">
                 {/* 顶部精简当前问题上下文条 */}
-                <div className="studio-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">
+                <div className="studio-card flex flex-col gap-3 rounded-2xl px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                       <span className="font-bold text-slate-600">当前排查问题</span>
@@ -647,15 +649,15 @@ export default function DebugMateWebsitePage() {
                         {tools.length > 0 ? tools.join(" · ") : "仅目视检查"}
                       </span>
                     </div>
-                    <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                    <p className="mt-1 line-clamp-2 text-sm font-semibold text-slate-900 sm:truncate">
                       {sessionSnapshot.description || "（通过现场图片发起排查）"}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
                     <button
                       type="button"
                       onClick={() => setEditingPromptInWorkbench((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+                      className="inline-flex items-center justify-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
                     >
                       <PencilLine className="h-3.5 w-3.5" />
                       <span>{editingPromptInWorkbench ? "收起编辑" : "修改重测"}</span>
@@ -663,7 +665,7 @@ export default function DebugMateWebsitePage() {
                     <button
                       type="button"
                       onClick={() => handleNewSession(false)}
-                      className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600"
+                      className="inline-flex items-center justify-center gap-1 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-blue-600"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>新建排查</span>

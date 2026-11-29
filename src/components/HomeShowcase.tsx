@@ -15,7 +15,7 @@ export function HomeShowcase({
   const featuredGuides = HARDWARE_GUIDES.slice(0, 4);
 
   return (
-    <section className="mx-auto mt-14 max-w-4xl">
+    <section className="mx-auto mt-10 max-w-4xl sm:mt-14">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 className="text-sm font-bold text-slate-700">常见故障速查</h2>
         <button

@@ -8,10 +8,12 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
   font-family: var(--font-sans);
+  overflow-x: clip;
   background-color: #fafbfd;
   background-image:
     radial-gradient(ellipse 75% 40% at 50% -6%, rgba(37, 99, 235, 0.09), transparent 72%),

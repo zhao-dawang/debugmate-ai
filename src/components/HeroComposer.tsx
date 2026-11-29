@@ -139,14 +139,14 @@ export function HeroComposer({
   return (
     <div className="mx-auto w-full max-w-3xl">
       {!compact && (
-        <div className="mb-7 text-center">
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
+        <div className="mb-5 text-center sm:mb-7">
+          <h1 className="text-[26px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
             硬件排错，
             <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
               不再盲目试错
             </span>
           </h1>
-          <p className="mt-3 text-sm text-slate-500">
+          <p className="mt-2 text-xs text-slate-500 sm:mt-3 sm:text-sm">
             描述故障或贴一张板子照片，生成匹配你手头工具的排查清单
           </p>
         </div>
@@ -166,7 +166,7 @@ export function HeroComposer({
             void handleFiles(e.dataTransfer.files);
           }
         }}
-        className={`hero-composer relative overflow-hidden rounded-[26px] transition ${
+        className={`hero-composer relative overflow-hidden rounded-3xl transition sm:rounded-[26px] ${
           dragging
             ? "border-blue-500 ring-4 ring-blue-500/15"
             : "focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-500/10"
@@ -180,7 +180,7 @@ export function HeroComposer({
           </div>
         )}
 
-        <div className="px-5 pt-4 pb-2 sm:px-6 sm:pt-5">
+        <div className="px-4 pt-3.5 pb-2 sm:px-6 sm:pt-5">
           <textarea
             id="fault-description"
             rows={compact ? 3 : 4}
@@ -189,8 +189,8 @@ export function HeroComposer({
             onChange={(e) => onDescriptionChange(e.target.value)}
             onPaste={handlePaste}
             onKeyDown={handleKeyDown}
-            placeholder="遇到了什么板子故障？直接用大白话描述，或按 Ctrl+V 粘贴电路板 / 芯片截图……"
-            className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            placeholder="遇到了什么板子故障？直接用大白话描述，或粘贴电路板/芯片截图……"
+            className="w-full resize-none bg-transparent text-base leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-[15px]"
           />
 
           {/* 已选标签小胶囊 */}
@@ -323,14 +323,14 @@ export function HeroComposer({
           </div>
         )}
 
-        {/* 输入框内置优雅底栏 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/40 px-4 py-3 sm:px-5">
+        {/* 输入框内置底栏：手机端上下两行舒展排布（主按钮全宽易点），桌面端单行左右对齐 */}
+        <div className="flex flex-col gap-2.5 border-t border-slate-100 bg-slate-50/40 px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={compressing || images.length >= MAX_IMAGES}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 sm:px-3"
             >
               <Camera className="h-3.5 w-3.5" />
               <span>
@@ -356,18 +356,18 @@ export function HeroComposer({
               onClick={() =>
                 setOpenTray((t) => (t === "tools" ? "none" : "tools"))
               }
-              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                 openTray === "tools"
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                   : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
               }`}
             >
-              <Wrench className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{toolsSummary}</span>
+              <Wrench className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <span className="max-w-[96px] truncate sm:max-w-none">{toolsSummary}</span>
               {openTray === "tools" ? (
-                <ChevronUp className="h-3 w-3" />
+                <ChevronUp className="h-3 w-3 shrink-0" />
               ) : (
-                <ChevronDown className="h-3 w-3" />
+                <ChevronDown className="h-3 w-3 shrink-0" />
               )}
             </button>
 
@@ -376,7 +376,7 @@ export function HeroComposer({
               onClick={() =>
                 setOpenTray((t) => (t === "tags" ? "none" : "tags"))
               }
-              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                 openTray === "tags" || selectedTags.length > 0
                   ? "border-blue-200 bg-blue-50 text-blue-700"
                   : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
@@ -397,7 +397,7 @@ export function HeroComposer({
                 type="button"
                 title="关闭隐藏长思考，约 2~3 秒快速出清单且省约 70% Token"
                 onClick={() => onSpeedModeChange("fast")}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 transition sm:px-2.5 ${
                   speedMode === "fast"
                     ? "bg-blue-600 text-white"
                     : "text-slate-600 hover:text-slate-900"
@@ -410,7 +410,7 @@ export function HeroComposer({
                 type="button"
                 title="开启深度推理链分析疑难复杂故障，实时展示思路"
                 onClick={() => onSpeedModeChange("deep")}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 transition sm:px-2.5 ${
                   speedMode === "deep"
                     ? "bg-indigo-600 text-white"
                     : "text-slate-600 hover:text-slate-900"
@@ -426,7 +426,7 @@ export function HeroComposer({
             type="button"
             disabled={!canSubmit}
             onClick={onSubmit}
-            className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-300 sm:text-sm"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 sm:w-auto sm:py-2"
           >
             {loading ? (
               <>
@@ -445,15 +445,15 @@ export function HeroComposer({
 
       {/* 居中快捷案例建议条 */}
       {!compact && (
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <span className="text-xs text-slate-400">快速试一试：</span>
+        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 sm:mt-4 sm:gap-2">
+          <span className="hidden text-xs text-slate-400 sm:inline">快速试一试：</span>
           {DEMO_CASES.map((demoCase) => (
             <button
               key={demoCase.id}
               type="button"
               disabled={loading}
               onClick={() => onQuickRunCase(demoCase)}
-              className="rounded-full border border-slate-200/90 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-700 disabled:opacity-50"
+              className="rounded-full border border-slate-200/90 bg-white/90 px-3 py-1.5 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-700 disabled:opacity-50 sm:px-3.5 sm:text-xs"
             >
               {demoCase.label.replace(/^案例 \d+：/, "")} →
             </button>

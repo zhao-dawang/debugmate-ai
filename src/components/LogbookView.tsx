@@ -50,10 +50,10 @@ export function LogbookView({
   }
 
   return (
-    <section className="mx-auto max-w-5xl px-4 pt-10 sm:px-6">
-      <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <section className="mx-auto max-w-5xl px-3.5 pt-6 sm:px-6 sm:pt-10">
+      <div className="mb-5 flex flex-col justify-between gap-3.5 sm:mb-8 sm:gap-4 md:flex-row md:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
             我的调试经验本（{entries.length}）
           </h1>
           <p className="mt-1 text-xs text-slate-500 sm:text-sm">
@@ -68,13 +68,13 @@ export function LogbookView({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="搜索标题、故障现象、芯片或解决备注…"
-            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
+            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-base text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none sm:text-sm"
           />
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="studio-card rounded-3xl p-12 text-center">
+        <div className="studio-card rounded-2xl p-7 text-center sm:rounded-3xl sm:p-12">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
             <BookOpen className="h-6 w-6" />
           </div>
@@ -109,7 +109,7 @@ export function LogbookView({
             return (
               <article
                 key={entry.id}
-                className="studio-card rounded-3xl p-6 transition hover:border-slate-300"
+                className="studio-card rounded-2xl p-4 transition hover:border-slate-300 sm:rounded-3xl sm:p-6"
               >
                 <div className="flex items-start justify-between gap-3">
                   <button
@@ -180,7 +180,7 @@ export function LogbookView({
                           value={draftNote}
                           onChange={(e) => setDraftNote(e.target.value)}
                           placeholder="写下最终怎么修好的…"
-                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none sm:text-sm"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base focus:border-blue-500 focus:outline-none sm:text-sm"
                         />
                         <div className="flex justify-end gap-2">
                           <button

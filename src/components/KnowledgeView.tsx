@@ -26,10 +26,10 @@ export function KnowledgeView({ onStartFromGuide }: KnowledgeViewProps) {
   const guides = filterHardwareGuides(HARDWARE_GUIDES, category, keyword);
 
   return (
-    <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
-      <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <section className="mx-auto max-w-6xl px-3.5 pt-6 sm:px-6 sm:pt-10">
+      <div className="mb-5 flex flex-col justify-between gap-3.5 sm:mb-8 sm:gap-4 md:flex-row md:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
             硬件故障百科
           </h1>
           <p className="mt-1 text-xs text-slate-500 sm:text-sm">
@@ -44,13 +44,13 @@ export function KnowledgeView({ onStartFromGuide }: KnowledgeViewProps) {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="搜索芯片、串口、发烫、步进电机…"
-            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
+            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-base text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none sm:text-sm"
           />
         </div>
       </div>
 
       {/* 分类胶囊筛选 */}
-      <div className="mb-6 flex flex-wrap gap-2">
+      <div className="mb-5 flex flex-wrap gap-1.5 sm:mb-6 sm:gap-2">
         {KNOWLEDGE_CATEGORIES.map((cat) => {
           const active = category === cat;
           return (
@@ -58,7 +58,7 @@ export function KnowledgeView({ onStartFromGuide }: KnowledgeViewProps) {
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+              className={`rounded-full px-3 py-1.5 text-xs font-bold transition sm:px-4 ${
                 active
                   ? "bg-slate-900 text-white shadow-xs"
                   : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
@@ -80,11 +80,11 @@ export function KnowledgeView({ onStartFromGuide }: KnowledgeViewProps) {
           </p>
         </div>
       ) : (
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 md:gap-5">
           {guides.map((guide) => (
             <article
               key={guide.id}
-              className="studio-card flex flex-col justify-between rounded-3xl p-6 transition hover:border-blue-300"
+              className="studio-card flex flex-col justify-between rounded-2xl p-4 transition hover:border-blue-300 sm:rounded-3xl sm:p-6"
             >
               <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
@@ -132,7 +132,7 @@ export function KnowledgeView({ onStartFromGuide }: KnowledgeViewProps) {
                 </ul>
               </div>
 
-              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3.5 sm:mt-5 sm:pt-4">
                 <div className="flex flex-wrap gap-1.5">
                   {guide.tags.slice(0, 2).map((tag) => (
                     <span

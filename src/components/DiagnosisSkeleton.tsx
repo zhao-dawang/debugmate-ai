@@ -67,7 +67,7 @@ export function DiagnosisSkeleton({
   const seconds = (elapsedMs / 1000).toFixed(1);
 
   return (
-    <section className="studio-card rounded-3xl p-6 sm:p-7" aria-live="polite">
+    <section className="studio-card rounded-2xl p-4 sm:rounded-3xl sm:p-7" aria-live="polite">
       <div className="mb-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
