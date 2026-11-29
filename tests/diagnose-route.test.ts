@@ -193,4 +193,38 @@ describe("POST /api/diagnose", () => {
     expect(body.mode).toBe("clarify");
     expect(body.isDemo).toBe(true);
   });
+
+  it("streams SSE events (status, progress, result with meta) when stream=true", async () => {
+    const handler = createDiagnoseHandler({
+      rateLimiter: createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+      diagnoseStreamFn: async (_req, callbacks) => {
+        callbacks.onThinkingDelta?.("思考短路路径");
+        const raw = JSON.stringify(MOCK_DIAGNOSE);
+        callbacks.onContentDelta?.(raw.slice(0, 60));
+        callbacks.onContentDelta?.(raw.slice(60));
+        return {
+          result: MOCK_DIAGNOSE,
+          usage: { promptTokens: 150, completionTokens: 250, totalTokens: 400 },
+        };
+      },
+    });
+
+    const res = await handler(
+      makeJsonRequest({
+        description: "串口收不到数据",
+        tools: ["万用表"],
+        speedMode: "fast",
+        stream: true,
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const sseText = await res.text();
+    expect(sseText).toContain("event: status");
+    expect(sseText).toContain("event: thinking");
+    expect(sseText).toContain("event: progress");
+    expect(sseText).toContain("event: result");
+    expect(sseText).toContain('"totalTokens":400');
+  });
 });

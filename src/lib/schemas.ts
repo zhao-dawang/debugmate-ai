@@ -17,6 +17,18 @@ export const ClarificationAnswerSchema = z.object({
   answer: z.string().trim().min(1).max(500),
 });
 
+export const SpeedModeSchema = z.enum(["fast", "deep"]);
+export type SpeedMode = z.infer<typeof SpeedModeSchema>;
+
+export interface DiagnoseMeta {
+  elapsedMs: number;
+  speedMode: SpeedMode;
+  promptTokens?: number;
+  completionTokens?: number;
+  reasoningTokens?: number;
+  totalTokens?: number;
+}
+
 export const DiagnoseRequestSchema = z
   .object({
     description: z.string().max(MAX_DESCRIPTION_LENGTH).default(""),
@@ -38,6 +50,8 @@ export const DiagnoseRequestSchema = z
     clarificationAnswers: z.array(ClarificationAnswerSchema).max(5).default([]),
     skipClarify: z.boolean().default(false),
     demoMode: z.boolean().default(false),
+    speedMode: SpeedModeSchema.default("fast"),
+    stream: z.boolean().default(false),
   })
   .refine((data) => data.description.trim().length > 0 || data.images.length > 0, {
     message: "请至少输入一段故障描述，或上传一张相关图片",

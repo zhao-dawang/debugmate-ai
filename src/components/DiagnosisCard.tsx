@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import {
   AlertTriangle,
   BookmarkPlus,
+  Brain,
   Camera,
   Check,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
   Send,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { compressImageFile } from "@/lib/image-compress";
@@ -24,12 +26,14 @@ import { exportDiagnosisToMarkdown } from "@/lib/logbook";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_IMAGES,
+  type DiagnoseMeta,
   type DiagnoseResponse,
 } from "@/lib/schemas";
 
 export interface DiagnosisRound {
   roundNumber: number;
   isDemo: boolean;
+  meta?: DiagnoseMeta;
   userFeedback?: string;
   diagnosis: DiagnoseResponse;
   checkedStepIds: string[];
@@ -212,6 +216,22 @@ export function DiagnosisCard({
               {latestRound.isDemo && (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
                   示例演示数据
+                </span>
+              )}
+              {latestRound.meta && !latestRound.isDemo && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-600">
+                  {latestRound.meta.speedMode === "deep" ? (
+                    <Brain className="h-3 w-3 text-indigo-600" />
+                  ) : (
+                    <Zap className="h-3 w-3 text-blue-600" />
+                  )}
+                  <span>
+                    {latestRound.meta.speedMode === "deep" ? "深度" : "极速"} ·{" "}
+                    {(latestRound.meta.elapsedMs / 1000).toFixed(1)}s
+                    {latestRound.meta.totalTokens
+                      ? ` · ${latestRound.meta.totalTokens} Tokens`
+                      : ""}
+                  </span>
                 </span>
               )}
             </div>

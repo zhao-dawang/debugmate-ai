@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FlaskConical } from "lucide-react";
 import { ClarifyCard } from "@/components/ClarifyCard";
 import { DiagnosisCard, type DiagnosisRound } from "@/components/DiagnosisCard";
-import { DiagnosisSkeleton } from "@/components/DiagnosisSkeleton";
+import {
+  DiagnosisSkeleton,
+  type StreamProgressState,
+} from "@/components/DiagnosisSkeleton";
 import { EmptyWorkbench } from "@/components/EmptyWorkbench";
 import { FaultInputPanel } from "@/components/FaultInputPanel";
 import { Header } from "@/components/Header";
@@ -27,13 +30,14 @@ import type {
   AiResult,
   ClarificationAnswer,
   ClarifyResponse,
+  DiagnoseMeta,
   HistoryTurn,
   LogbookEntry,
+  SpeedMode,
 } from "@/lib/schemas";
 
-type ApiResponse =
-  | (AiResult & { isDemo?: boolean })
-  | { error: string; code?: string };
+type ApiSuccess = AiResult & { isDemo?: boolean; meta?: DiagnoseMeta };
+type ApiResponse = ApiSuccess | { error: string; code?: string };
 
 interface SessionSnapshot {
   description: string;
@@ -43,6 +47,7 @@ interface SessionSnapshot {
 
 export default function WorkbenchPage() {
   const [demoMode, setDemoMode] = useState(false);
+  const [speedMode, setSpeedMode] = useState<SpeedMode>("fast");
   const [description, setDescription] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tools, setTools] = useState<string[]>([...DEFAULT_TOOLS]);
@@ -57,6 +62,9 @@ export default function WorkbenchPage() {
 
   const [loading, setLoading] = useState(false);
   const [isFollowUpLoading, setIsFollowUpLoading] = useState(false);
+  const [streamState, setStreamState] = useState<StreamProgressState | null>(
+    null,
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -106,6 +114,7 @@ export default function WorkbenchPage() {
     setImages([]);
     setPendingClarify(null);
     setRounds([]);
+    setStreamState(null);
     setErrorMsg(null);
     setSessionSnapshot({ description: "", selectedTags: [], hadImages: false });
     showToast("已开启全新排查工作台");
@@ -134,6 +143,169 @@ export default function WorkbenchPage() {
     });
   }
 
+  function applySuccessResult(
+    data: ApiSuccess,
+    payload: {
+      desc: string;
+      imgs: string[];
+      clarificationAnswers?: ClarificationAnswer[];
+      appendRound?: boolean;
+      userFeedbackLabel?: string;
+    },
+  ) {
+    const isDemo = Boolean(data.isDemo);
+
+    if (data.mode === "clarify") {
+      setPendingClarify({ data, isDemo });
+      setRounds([]);
+      return;
+    }
+
+    setPendingClarify(null);
+    if (payload.appendRound) {
+      if (payload.imgs.length > 0) {
+        setSessionSnapshot((prev) => ({ ...prev, hadImages: true }));
+      }
+      setRounds((prev) => [
+        ...prev,
+        {
+          roundNumber: prev.length + 1,
+          isDemo,
+          meta: data.meta,
+          userFeedback: payload.userFeedbackLabel,
+          diagnosis: data,
+          checkedStepIds: [],
+        },
+      ]);
+    } else {
+      setRounds([
+        {
+          roundNumber: 1,
+          isDemo,
+          meta: data.meta,
+          userFeedback: buildRoundOneContext(
+            payload.desc,
+            payload.clarificationAnswers ?? [],
+            payload.imgs.length > 0,
+          ),
+          diagnosis: data,
+          checkedStepIds: [],
+        },
+      ]);
+    }
+  }
+
+  async function consumeSseResponse(
+    res: Response,
+    payload: {
+      desc: string;
+      imgs: string[];
+      clarificationAnswers?: ClarificationAnswer[];
+      appendRound?: boolean;
+      userFeedbackLabel?: string;
+    },
+  ): Promise<boolean> {
+    if (!res.body) {
+      setErrorMsg("浏览器未收到流式响应数据，请重试。");
+      return false;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let finalSuccess = false;
+
+    const handleBlock = (block: string) => {
+      const lines = block.split(/\r?\n/);
+      let eventName = "message";
+      const dataLines: string[] = [];
+      for (const line of lines) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      if (eventName === "status") {
+        setStreamState((prev) => ({
+          stage:
+            (parsed.stage as StreamProgressState["stage"]) ??
+            prev?.stage ??
+            "connecting",
+          stageLabel: String(parsed.label ?? prev?.stageLabel ?? ""),
+          thinkingText: prev?.thinkingText ?? "",
+          partialSummary: prev?.partialSummary,
+          partialSafetyAlert: prev?.partialSafetyAlert,
+          receivedChars: prev?.receivedChars ?? 0,
+        }));
+      } else if (eventName === "thinking") {
+        const delta = String(parsed.delta ?? "");
+        if (!delta) return;
+        setStreamState((prev) => ({
+          stage: "thinking",
+          stageLabel: prev?.stageLabel || "AI 老师傅正在深度推演故障链路…",
+          thinkingText: (prev?.thinkingText ?? "") + delta,
+          partialSummary: prev?.partialSummary,
+          partialSafetyAlert: prev?.partialSafetyAlert,
+          receivedChars: prev?.receivedChars ?? 0,
+        }));
+      } else if (eventName === "progress") {
+        setStreamState((prev) => ({
+          stage: "generating",
+          stageLabel: prev?.stageLabel || "正在生成结构化安全提醒与排查步骤…",
+          thinkingText: prev?.thinkingText ?? "",
+          partialSummary:
+            typeof parsed.summary === "string"
+              ? parsed.summary
+              : prev?.partialSummary,
+          partialSafetyAlert:
+            typeof parsed.safetyAlert === "string"
+              ? parsed.safetyAlert
+              : prev?.partialSafetyAlert,
+          receivedChars:
+            typeof parsed.chars === "number"
+              ? parsed.chars
+              : (prev?.receivedChars ?? 0),
+        }));
+      } else if (eventName === "result") {
+        finalSuccess = true;
+        applySuccessResult(parsed as unknown as ApiSuccess, payload);
+      } else if (eventName === "error") {
+        setErrorMsg(
+          String(parsed.error ?? "流式诊断过程中出错，请重试或切换离线演示。"),
+        );
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) {
+        if (block.trim().length > 0) {
+          handleBlock(block);
+        }
+      }
+    }
+
+    if (buffer.trim().length > 0) {
+      handleBlock(buffer);
+    }
+
+    return finalSuccess;
+  }
+
   async function callDiagnoseApi(payload: {
     desc: string;
     tags?: string[];
@@ -149,6 +321,7 @@ export default function WorkbenchPage() {
   }): Promise<boolean> {
     const activeTags = payload.tags ?? selectedTags;
     const isFollowUp = Boolean(payload.appendRound);
+    const effectiveDemo = payload.overrideDemoMode ?? demoMode;
 
     if (payload.startFreshSession) {
       setSessionId((id) => id + 1);
@@ -163,6 +336,19 @@ export default function WorkbenchPage() {
 
     setLoading(true);
     setIsFollowUpLoading(isFollowUp);
+    setStreamState(
+      effectiveDemo
+        ? null
+        : {
+            stage: "connecting",
+            stageLabel:
+              speedMode === "deep"
+                ? "正在连接大模型进入深度推理…"
+                : "正在以极速模式请求诊断…",
+            thinkingText: "",
+            receivedChars: 0,
+          },
+    );
     setErrorMsg(null);
 
     try {
@@ -178,9 +364,16 @@ export default function WorkbenchPage() {
           checkedSteps: payload.checkedSteps ?? [],
           clarificationAnswers: payload.clarificationAnswers ?? [],
           skipClarify: payload.skipClarify ?? false,
-          demoMode: payload.overrideDemoMode ?? demoMode,
+          demoMode: effectiveDemo,
+          speedMode,
+          stream: !effectiveDemo,
         }),
       });
+
+      const contentType = res.headers.get("content-type") ?? "";
+      if (res.ok && contentType.includes("text/event-stream")) {
+        return await consumeSseResponse(res, payload);
+      }
 
       const data = (await res.json()) as ApiResponse;
 
@@ -191,44 +384,7 @@ export default function WorkbenchPage() {
         return false;
       }
 
-      const isDemo = Boolean(data.isDemo);
-
-      if (data.mode === "clarify") {
-        setPendingClarify({ data, isDemo });
-        setRounds([]);
-        return true;
-      }
-
-      setPendingClarify(null);
-      if (isFollowUp) {
-        if (payload.imgs.length > 0) {
-          setSessionSnapshot((prev) => ({ ...prev, hadImages: true }));
-        }
-        setRounds((prev) => [
-          ...prev,
-          {
-            roundNumber: prev.length + 1,
-            isDemo,
-            userFeedback: payload.userFeedbackLabel,
-            diagnosis: data,
-            checkedStepIds: [],
-          },
-        ]);
-      } else {
-        setRounds([
-          {
-            roundNumber: 1,
-            isDemo,
-            userFeedback: buildRoundOneContext(
-              payload.desc,
-              payload.clarificationAnswers ?? [],
-              payload.imgs.length > 0,
-            ),
-            diagnosis: data,
-            checkedStepIds: [],
-          },
-        ]);
-      }
+      applySuccessResult(data, payload);
       return true;
     } catch {
       setErrorMsg(
@@ -238,6 +394,7 @@ export default function WorkbenchPage() {
     } finally {
       setLoading(false);
       setIsFollowUpLoading(false);
+      setStreamState(null);
     }
   }
 
@@ -345,7 +502,7 @@ export default function WorkbenchPage() {
           showToast(
             next
               ? "已切换到离线演示模式（免 Key 免费体验预设案例）"
-              : "已切换到在线 AI 模式（实时调用云端大模型）",
+              : "已切换到在线 AI 模式（默认极速流式响应）",
           );
         }}
         logbookCount={logbook.length}
@@ -381,7 +538,7 @@ export default function WorkbenchPage() {
         )}
 
         <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* 左侧：现代 AI 融合输入区（宽屏固定吸顶，首屏直达按钮） */}
+          {/* 左侧：现代 AI 融合输入区（宽屏吸顶，首屏直达按钮） */}
           <div className="min-w-0 lg:sticky lg:top-22 lg:col-span-5">
             <FaultInputPanel
               description={description}
@@ -392,12 +549,21 @@ export default function WorkbenchPage() {
               onToggleTool={handleToggleTool}
               images={images}
               onImagesChange={setImages}
+              speedMode={speedMode}
+              onSpeedModeChange={(next) => {
+                setSpeedMode(next);
+                showToast(
+                  next === "fast"
+                    ? "已切换⚡极速模式（约 2~3 秒出结果，省约 70% Token）"
+                    : "已切换🧠深度模式（启用推理链分析复杂疑难故障）",
+                );
+              }}
               loading={loading}
               onSubmit={() => handleStartDiagnosis()}
             />
           </div>
 
-          {/* 右侧：智能诊断 / 欢迎卡片 / 分阶段骨架屏 */}
+          {/* 右侧：智能诊断 / 欢迎卡片 / 实时流式进度 */}
           <div className="min-w-0 lg:col-span-7">
             {errorMsg && (
               <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-sm text-rose-900 shadow-2xs">
@@ -430,7 +596,10 @@ export default function WorkbenchPage() {
             )}
 
             {showFullSkeleton ? (
-              <DiagnosisSkeleton />
+              <DiagnosisSkeleton
+                speedMode={speedMode}
+                streamState={streamState}
+              />
             ) : pendingClarify ? (
               <ClarifyCard
                 key={`clarify-${sessionId}`}

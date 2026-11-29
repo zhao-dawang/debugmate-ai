@@ -6,8 +6,10 @@ import {
 } from "@/lib/prompt";
 import {
   AiServiceError,
+  buildCompletionBody,
   buildOpenAiClientOptions,
   diagnoseWithAi,
+  diagnoseWithAiStream,
   loadAiConfig,
   stripJsonFences,
   type CompletionParams,
@@ -24,6 +26,8 @@ const BASE_REQ: DiagnoseRequest = {
   clarificationAnswers: [],
   skipClarify: false,
   demoMode: false,
+  speedMode: "fast",
+  stream: false,
 };
 
 const VALID_DIAGNOSE: DiagnoseResponse = {
@@ -152,7 +156,58 @@ describe("ai-client", () => {
     }
   });
 
-  it("parses markdown-fenced valid JSON and enforces json_object + max_tokens=2048", async () => {
+  it("disables DeepSeek thinking in fast mode, enables low thinking in deep mode, and omits thinking for third-party providers", () => {
+    const dsCfg = {
+      apiKey: "sk-test",
+      baseURL: "https://api.deepseek.com",
+      model: "deepseek-flash",
+    };
+    const fastBody = buildCompletionBody(dsCfg, { ...BASE_REQ, speedMode: "fast" }, []);
+    expect(fastBody.thinking).toEqual({ type: "disabled" });
+    expect(fastBody.max_tokens).toBe(1200);
+
+    const deepBody = buildCompletionBody(dsCfg, { ...BASE_REQ, speedMode: "deep" }, []);
+    expect(deepBody.thinking).toEqual({ type: "enabled" });
+    expect(deepBody.reasoning_effort).toBe("low");
+    expect(deepBody.max_tokens).toBe(2048);
+
+    const zhipuBody = buildCompletionBody(
+      { apiKey: "sk-z", baseURL: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4v-flash" },
+      { ...BASE_REQ, speedMode: "fast" },
+      [],
+    );
+    expect("thinking" in zhipuBody).toBe(false);
+  });
+
+  it("streams thinking and content deltas via diagnoseWithAiStream and returns validated result with usage metadata", async () => {
+    const events: Array<{ type: string; value?: string }> = [];
+    const output = await diagnoseWithAiStream(
+      { ...BASE_REQ, speedMode: "deep", stream: true },
+      {
+        onThinkingDelta: (delta) => events.push({ type: "thinking", value: delta }),
+        onContentDelta: (delta) => events.push({ type: "content", value: delta }),
+      },
+      {
+        config: { apiKey: "sk-test", baseURL: "https://api.deepseek.com", model: "deepseek-flash" },
+        createStream: async function* () {
+          yield { reasoningDelta: "先判断是否有电源短路..." };
+          const jsonStr = JSON.stringify(VALID_DIAGNOSE);
+          yield { contentDelta: jsonStr.slice(0, 40) };
+          yield { contentDelta: jsonStr.slice(40) };
+          yield {
+            usage: { promptTokens: 200, completionTokens: 320, reasoningTokens: 80, totalTokens: 520 },
+          };
+        },
+      },
+    );
+
+    expect(output.result).toEqual(VALID_DIAGNOSE);
+    expect(output.usage?.totalTokens).toBe(520);
+    expect(events.some((e) => e.type === "thinking")).toBe(true);
+    expect(events.some((e) => e.type === "content")).toBe(true);
+  });
+
+  it("parses markdown-fenced valid JSON and enforces json_object + speed-aware max_tokens", async () => {
     const seenParams: CompletionParams[] = [];
     const result = await diagnoseWithAi(BASE_REQ, {
       config: { apiKey: "sk-test", baseURL: "https://api.deepseek.com", model: "deepseek-flash" },
@@ -166,7 +221,7 @@ describe("ai-client", () => {
     expect(seenParams).toHaveLength(1);
     expect(seenParams[0].model).toBe("deepseek-flash");
     expect(seenParams[0].response_format).toEqual({ type: "json_object" });
-    expect(seenParams[0].max_tokens).toBe(2048);
+    expect(seenParams[0].max_tokens).toBe(1200);
   });
 
   it("retries once on malformed JSON and succeeds on repaired second output", async () => {

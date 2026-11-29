@@ -58,7 +58,7 @@ flowchart LR
 - **框架与语言**：Next.js 15 (App Router) + React 19 + TypeScript
 - **样式与图标**：Tailwind CSS v4 + Lucide React
 - **大模型与校验**：`openai` SDK（兼容 DeepSeek / 智谱 / 阿里云百炼）+ `zod`
-- **自动化测试**：Vitest（34 项单元与接口集成测试，覆盖 Schema 校验、Prompt 工具约束、JSON 纠错重试、多轮上下文保留、错误映射、IP 限流、API 集成与本地经验本）
+- **自动化测试**：Vitest（40 项单元与接口集成测试，覆盖 Schema 校验、Prompt 工具约束、Fast/Deep 双模式路由、SSE 流式增量预览、JSON 纠错重试、多轮上下文保留、错误映射、IP 限流、API 集成与本地经验本）
 
 ---
 

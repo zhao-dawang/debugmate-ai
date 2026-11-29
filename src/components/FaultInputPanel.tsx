@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  Brain,
   Camera,
   Check,
   ChevronDown,
@@ -12,10 +13,15 @@ import {
   Tag,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/image-compress";
 import { AVAILABLE_TOOLS, QUICK_TAGS } from "@/lib/presets";
-import { MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/schemas";
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_IMAGES,
+  type SpeedMode,
+} from "@/lib/schemas";
 
 interface FaultInputPanelProps {
   description: string;
@@ -26,6 +32,8 @@ interface FaultInputPanelProps {
   onToggleTool: (tool: string) => void;
   images: string[];
   onImagesChange: (next: string[]) => void;
+  speedMode: SpeedMode;
+  onSpeedModeChange: (mode: SpeedMode) => void;
   loading: boolean;
   onSubmit: () => void;
 }
@@ -39,6 +47,8 @@ export function FaultInputPanel({
   onToggleTool,
   images,
   onImagesChange,
+  speedMode,
+  onSpeedModeChange,
   loading,
   onSubmit,
 }: FaultInputPanelProps) {
@@ -286,7 +296,7 @@ export function FaultInputPanel({
             >
               <Tag className="h-3.5 w-3.5" />
               <span>
-                快捷标签{selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}
+                标签{selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}
               </span>
               {tagsExpanded ? (
                 <ChevronUp className="h-3.5 w-3.5" />
@@ -294,6 +304,39 @@ export function FaultInputPanel({
                 <ChevronDown className="h-3.5 w-3.5" />
               )}
             </button>
+
+            <div
+              className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-semibold"
+              role="group"
+              aria-label="推理速度模式"
+            >
+              <button
+                type="button"
+                title="关闭隐藏长思考，约 2~3 秒快速出清单且省约 70% Token"
+                onClick={() => onSpeedModeChange("fast")}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 transition ${
+                  speedMode === "fast"
+                    ? "bg-blue-600 text-white shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Zap className="h-3 w-3" />
+                <span>极速</span>
+              </button>
+              <button
+                type="button"
+                title="开启深度推理链分析疑难复杂故障，实时展示思路"
+                onClick={() => onSpeedModeChange("deep")}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 transition ${
+                  speedMode === "deep"
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Brain className="h-3 w-3" />
+                <span>深度</span>
+              </button>
+            </div>
           </div>
 
           <button

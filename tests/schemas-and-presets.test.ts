@@ -116,6 +116,8 @@ describe("presets & Demo Mode", () => {
       clarificationAnswers: [],
       skipClarify: false,
       demoMode: true,
+      speedMode: "fast",
+      stream: false,
     });
     expect(vague.mode).toBe("clarify");
     expect(vague.isDemo).toBe(true);
@@ -131,6 +133,8 @@ describe("presets & Demo Mode", () => {
       clarificationAnswers: [],
       skipClarify: true,
       demoMode: true,
+      speedMode: "fast",
+      stream: false,
     });
     expect(skipped.mode).toBe("diagnose");
     expect(AiResultSchema.safeParse(skipped).success).toBe(true);
@@ -148,6 +152,8 @@ describe("presets & Demo Mode", () => {
         clarificationAnswers: [],
         skipClarify: false,
         demoMode: true,
+        speedMode: "fast",
+        stream: false,
       });
       expect(res.mode).toBe("diagnose");
       expect(AiResultSchema.safeParse(res).success).toBe(true);

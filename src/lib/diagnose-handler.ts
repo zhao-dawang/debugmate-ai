@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
-import { AiServiceError, diagnoseWithAi } from "./ai-client";
+import {
+  AiServiceError,
+  diagnoseWithAi,
+  diagnoseWithAiStream,
+  type StreamCallbacks,
+  type StreamDiagnoseOutput,
+} from "./ai-client";
 import { getDemoResponse } from "./presets";
 import { createRateLimiter, type RateLimiter } from "./rate-limit";
 import {
   DiagnoseRequestSchema,
   MAX_BODY_BYTES,
   type AiResult,
+  type DiagnoseMeta,
   type DiagnoseRequest,
 } from "./schemas";
+import { extractPartialDiagnosisPreview } from "./stream-preview";
 
 const DEFAULT_MAX_PER_HOUR = 20;
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -30,13 +38,22 @@ function getClientIp(request: Request): string {
   return realIp || "local";
 }
 
+function formatSseEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 export interface DiagnoseHandlerDeps {
   diagnoseFn?: (req: DiagnoseRequest) => Promise<AiResult>;
+  diagnoseStreamFn?: (
+    req: DiagnoseRequest,
+    callbacks: StreamCallbacks,
+  ) => Promise<StreamDiagnoseOutput>;
   rateLimiter?: RateLimiter;
 }
 
 export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
   const diagnoseFn = deps?.diagnoseFn ?? diagnoseWithAi;
+  const diagnoseStreamFn = deps?.diagnoseStreamFn ?? diagnoseWithAiStream;
   const rateLimiter =
     deps?.rateLimiter ??
     createRateLimiter({
@@ -44,7 +61,8 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
       windowMs: ONE_HOUR_MS,
     });
 
-  return async function handleDiagnose(request: Request): Promise<NextResponse> {
+  return async function handleDiagnose(request: Request): Promise<Response> {
+    const startMs = Date.now();
     const contentLengthHeader = request.headers.get("content-length");
     if (contentLengthHeader) {
       const declaredBytes = Number(contentLengthHeader);
@@ -103,9 +121,14 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
 
     const input = validated.data;
 
-    // 离线演示模式不消耗真实 API 额度、不受在线限流拦截，便于访客与面试官随时试玩
+    // 离线演示模式不消耗真实 API 额度、不受在线限流拦截，瞬间返回
     if (input.demoMode) {
-      return NextResponse.json(getDemoResponse(input), { status: 200 });
+      const demo = getDemoResponse(input);
+      const meta: DiagnoseMeta = {
+        elapsedMs: Math.max(1, Date.now() - startMs),
+        speedMode: input.speedMode,
+      };
+      return NextResponse.json({ ...demo, meta }, { status: 200 });
     }
 
     const clientIp = getClientIp(request);
@@ -123,10 +146,115 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
       );
     }
 
+    // SSE 流式诊断模式：边推理/边生成边实时推送进度与安全提醒预览
+    if (input.stream) {
+      const encoder = new TextEncoder();
+      const readable = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const send = (event: string, data: unknown) => {
+            controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+          };
+
+          try {
+            send("status", {
+              stage: "connecting",
+              label:
+                input.speedMode === "deep"
+                  ? "已连接大模型，正在进入深度推理…"
+                  : "已开启极速模式，正在直出排查清单…",
+            });
+
+            let accumulated = "";
+            let enteredThinking = false;
+            let enteredGenerating = false;
+            let lastSentChars = 0;
+            let lastSummary: string | undefined;
+            let lastSafety: string | undefined;
+
+            const streamOut = await diagnoseStreamFn(input, {
+              onThinkingDelta: (delta) => {
+                if (!enteredThinking) {
+                  enteredThinking = true;
+                  send("status", {
+                    stage: "thinking",
+                    label: "AI 老师傅正在深度推演故障链路…",
+                  });
+                }
+                send("thinking", { delta });
+              },
+              onContentDelta: (delta) => {
+                if (!enteredGenerating) {
+                  enteredGenerating = true;
+                  send("status", {
+                    stage: "generating",
+                    label: "正在生成结构化安全提醒与排查步骤…",
+                  });
+                }
+                accumulated += delta;
+                const preview = extractPartialDiagnosisPreview(accumulated);
+                const previewChanged =
+                  (preview.summary && preview.summary !== lastSummary) ||
+                  (preview.safetyAlert && preview.safetyAlert !== lastSafety);
+                if (previewChanged || accumulated.length - lastSentChars >= 60) {
+                  lastSentChars = accumulated.length;
+                  lastSummary = preview.summary ?? lastSummary;
+                  lastSafety = preview.safetyAlert ?? lastSafety;
+                  send("progress", {
+                    chars: accumulated.length,
+                    summary: lastSummary,
+                    safetyAlert: lastSafety,
+                  });
+                }
+              },
+            });
+
+            const meta: DiagnoseMeta = {
+              elapsedMs: Math.max(1, Date.now() - startMs),
+              speedMode: input.speedMode,
+              ...streamOut.usage,
+            };
+            send("result", { ...streamOut.result, isDemo: false, meta });
+          } catch (err) {
+            if (err instanceof AiServiceError) {
+              send("error", {
+                error: err.userMessage,
+                code: err.code,
+                status: err.status,
+              });
+            } else {
+              send("error", {
+                error:
+                  "服务器内部处理流式诊断时出现意外错误，请稍后重试或切换“离线演示模式”。",
+                code: "INTERNAL_ERROR",
+                status: 500,
+              });
+            }
+          } finally {
+            controller.close();
+          }
+        },
+      });
+
+      return new Response(readable, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+          "X-RateLimit-Remaining": String(limitResult.remaining),
+        },
+      });
+    }
+
     try {
       const result = await diagnoseFn(input);
+      const meta: DiagnoseMeta = {
+        elapsedMs: Math.max(1, Date.now() - startMs),
+        speedMode: input.speedMode,
+      };
       return NextResponse.json(
-        { ...result, isDemo: false },
+        { ...result, isDemo: false, meta },
         {
           status: 200,
           headers: { "X-RateLimit-Remaining": String(limitResult.remaining) },
@@ -141,7 +269,8 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
       }
       return NextResponse.json(
         {
-          error: "服务器内部处理诊断时出现意外错误，请稍后重试或切换“离线演示模式”。",
+          error:
+            "服务器内部处理诊断时出现意外错误，请稍后重试或切换“离线演示模式”。",
           code: "INTERNAL_ERROR",
         },
         { status: 500 },
