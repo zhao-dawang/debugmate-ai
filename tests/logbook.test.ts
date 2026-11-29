@@ -226,6 +226,35 @@ describe("image-compress pure helpers", () => {
     expect(hugeFile.ok).toBe(false);
   });
 
+  it("accepts mobile camera photo variants (image/jpg, HEIC/HEIF, empty MIME with image ext) while rejecting non-images", () => {
+    expect(validateImageFile({ type: "image/jpg", size: 2 * 1024 * 1024 })).toEqual({
+      ok: true,
+    });
+    expect(validateImageFile({ type: "IMAGE/JPEG", size: 18 * 1024 * 1024 })).toEqual({
+      ok: true,
+    });
+    expect(validateImageFile({ type: "image/heic", size: 3 * 1024 * 1024 })).toEqual({
+      ok: true,
+    });
+    expect(
+      validateImageFile({ type: "", name: "IMG_20261129_142600.jpg", size: 4 * 1024 * 1024 }),
+    ).toEqual({ ok: true });
+
+    const emptyNonImage = validateImageFile({
+      type: "",
+      name: "schematic.pdf",
+      size: 500_000,
+    });
+    expect(emptyNonImage.ok).toBe(false);
+
+    const gifFile = validateImageFile({
+      type: "image/gif",
+      name: "anim.gif",
+      size: 500_000,
+    });
+    expect(gifFile.ok).toBe(false);
+  });
+
   it("scales large dimensions proportionally to maxEdge and keeps small images unchanged", () => {
     expect(computeScaledDimensions(4000, 2000, 1280)).toEqual({ width: 1280, height: 640 });
     expect(computeScaledDimensions(1500, 3000, 1280)).toEqual({ width: 640, height: 1280 });

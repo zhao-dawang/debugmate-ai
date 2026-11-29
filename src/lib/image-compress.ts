@@ -4,22 +4,40 @@ export const ALLOWED_IMAGE_TYPES = [
   "image/webp",
 ] as const;
 
-const MAX_RAW_FILE_BYTES = 15 * 1024 * 1024; // 单张原图上限 15MB（压缩前）
+const MOBILE_CAMERA_EXTRA_TYPES = [
+  "image/jpg",
+  "image/heic",
+  "image/heif",
+] as const;
+
+const ALLOWED_IMAGE_EXT_REGEX = /\.(?:jpe?g|png|webp|heic|heif)$/i;
+
+const MAX_RAW_FILE_BYTES = 20 * 1024 * 1024; // 单张原图上限 20MB（压缩前，兼容手机高像素直拍）
 
 export function validateImageFile(file: {
   type: string;
   size: number;
+  name?: string;
 }): { ok: true } | { ok: false; error: string } {
-  if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) {
+  const normalizedType = file.type.trim().toLowerCase();
+  const isAllowedMime =
+    (ALLOWED_IMAGE_TYPES as readonly string[]).includes(normalizedType) ||
+    (MOBILE_CAMERA_EXTRA_TYPES as readonly string[]).includes(normalizedType);
+  const isAllowedExtFallback =
+    normalizedType === "" &&
+    typeof file.name === "string" &&
+    ALLOWED_IMAGE_EXT_REGEX.test(file.name.trim());
+
+  if (!isAllowedMime && !isAllowedExtFallback) {
     return {
       ok: false,
-      error: "仅支持 JPG、PNG 或 WebP 格式的图片文件，请重新选择。",
+      error: "仅支持 JPG、PNG、WebP 或手机拍摄的常见图片格式，请重新选择。",
     };
   }
   if (file.size > MAX_RAW_FILE_BYTES) {
     return {
       ok: false,
-      error: "单张原图过大（超过 15MB），请换一张较小的照片或截图。",
+      error: "单张原图过大（超过 20MB），请换一张较小的照片或截图。",
     };
   }
   return { ok: true };
@@ -63,7 +81,12 @@ export async function compressImageFile(
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("无法读取该图片文件，请确认图片未损坏。"));
+      el.onerror = () =>
+        reject(
+          new Error(
+            "无法读取该图片（若手机拍出的是 HEIC 格式，可在相机设置里切为兼容 JPG，或截屏后从相册上传）。",
+          ),
+        );
       el.src = objectUrl;
     });
 

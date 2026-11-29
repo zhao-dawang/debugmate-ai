@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Image as ImageIcon,
   Loader2,
   Tag,
   Wrench,
@@ -61,6 +62,7 @@ export function HeroComposer({
   compact = false,
 }: HeroComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -326,22 +328,52 @@ export function HeroComposer({
         {/* 输入框内置底栏：手机端上下两行舒展排布（主按钮全宽易点），桌面端单行左右对齐 */}
         <div className="flex flex-col gap-2.5 border-t border-slate-100 bg-slate-50/40 px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
           <div className="flex flex-wrap items-center gap-1.5">
+            {/* 手机端专属：一键唤起后置摄像头拍板子，兼容魔搭 iframe 且保留原生微距对焦 */}
+            <button
+              type="button"
+              disabled={compressing || images.length >= MAX_IMAGES}
+              onClick={() => cameraInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50/75 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50 md:hidden"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>{compressing ? "压缩中…" : "拍照"}</span>
+            </button>
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              aria-label="调用手机后置相机拍照上传"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) {
+                  void handleFiles(e.target.files);
+                  e.target.value = "";
+                }
+              }}
+            />
+
             <button
               type="button"
               disabled={compressing || images.length >= MAX_IMAGES}
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 sm:px-3"
             >
-              <Camera className="h-3.5 w-3.5" />
-              <span>
+              <ImageIcon className="h-3.5 w-3.5 md:hidden" />
+              <Camera className="hidden h-3.5 w-3.5 md:inline" />
+              <span className="md:hidden">
+                {compressing ? "压缩中…" : `相册 ${images.length}/${MAX_IMAGES}`}
+              </span>
+              <span className="hidden md:inline">
                 {compressing ? "压缩中…" : `传图 ${images.length}/${MAX_IMAGES}`}
               </span>
             </button>
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/*"
               multiple
+              aria-label="从相册或本地选择图片"
               className="hidden"
               onChange={(e) => {
                 if (e.target.files) {

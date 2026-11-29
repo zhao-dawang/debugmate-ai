@@ -12,6 +12,7 @@ import {
   ChevronUp,
   Circle,
   Copy,
+  Image as ImageIcon,
   Loader2,
   MessageSquarePlus,
   Search,
@@ -75,6 +76,7 @@ export function DiagnosisCard({
   const [copiedReport, setCopiedReport] = useState(false);
   const [expandedPrevRounds, setExpandedPrevRounds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const cameraRef = useRef<HTMLInputElement | null>(null);
 
   if (rounds.length === 0) return null;
 
@@ -449,23 +451,52 @@ export function DiagnosisCard({
           </div>
 
           <div className="flex flex-col gap-2 border-t border-blue-100/80 bg-white/60 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-            <div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={compressing || followUpImages.length >= MAX_IMAGES}
+                onClick={() => cameraRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/75 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50 md:hidden"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{compressing ? "压缩中…" : "拍照"}</span>
+              </button>
+              <input
+                ref={cameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                aria-label="调用手机后置相机拍摄追问照片"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files) {
+                    void handleFollowUpFiles(e.target.files);
+                    e.target.value = "";
+                  }
+                }}
+              />
+
               <button
                 type="button"
                 disabled={compressing || followUpImages.length >= MAX_IMAGES}
                 onClick={() => fileRef.current?.click()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
               >
-                <Camera className="h-3.5 w-3.5" />
-                <span>
+                <ImageIcon className="h-3.5 w-3.5 md:hidden" />
+                <Camera className="hidden h-3.5 w-3.5 md:inline" />
+                <span className="md:hidden">
+                  {compressing ? "压缩中…" : `相册 ${followUpImages.length}/${MAX_IMAGES}`}
+                </span>
+                <span className="hidden md:inline">
                   {compressing ? "压缩中…" : `附新照片 ${followUpImages.length}/${MAX_IMAGES}`}
                 </span>
               </button>
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 multiple
+                aria-label="从相册或本地选择追问照片"
                 className="hidden"
                 onChange={(e) => {
                   if (e.target.files) {
