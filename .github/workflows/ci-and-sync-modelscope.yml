@@ -54,7 +54,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 推送 main 分支到魔搭 master 触发自动构建
+      - name: 同步推送 main 分支代码到魔搭 master
         env:
           MS_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
         run: |

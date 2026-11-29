@@ -227,4 +227,36 @@ describe("POST /api/diagnose", () => {
     expect(sseText).toContain("event: result");
     expect(sseText).toContain('"totalTokens":400');
   });
+
+  it("handles early client SSE stream cancellation cleanly without throwing", async () => {
+    let releaseStream!: () => void;
+    const handler = createDiagnoseHandler({
+      diagnoseStreamFn: async (_req, callbacks) => {
+        callbacks.onThinkingDelta?.("开始分析...");
+        await new Promise<void>((resolve) => {
+          releaseStream = resolve;
+        });
+        callbacks.onContentDelta?.('{"mode":"diagnose","summary":"late"}');
+        return { result: MOCK_DIAGNOSE };
+      },
+    });
+
+    const res = await handler(
+      makeJsonRequest({
+        description: "板子无输出",
+        tools: ["万用表"],
+        speedMode: "deep",
+        stream: true,
+      }),
+    );
+
+    const reader = res.body!.getReader();
+    const firstChunk = await reader.read();
+    expect(firstChunk.done).toBe(false);
+
+    // 模拟用户在生成中途点击「新建排查」取消连接
+    await reader.cancel();
+    releaseStream();
+    await new Promise((r) => setTimeout(r, 10));
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -90,9 +90,15 @@ export default function DebugMateWebsitePage() {
   const [logbook, setLogbook] = useState<LogbookEntry[]>([]);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
 
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const activeRequestIdRef = useRef(0);
+
   useEffect(() => {
     setTools(loadSavedTools());
     setLogbook(loadLogbook());
+    return () => {
+      abortControllerRef.current?.abort();
+    };
   }, []);
 
   function navigateTo(section: SiteSection) {
@@ -126,6 +132,11 @@ export default function DebugMateWebsitePage() {
   }
 
   function handleNewSession(goHome = false) {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    activeRequestIdRef.current += 1;
+    setLoading(false);
+    setIsFollowUpLoading(false);
     setSessionId((id) => id + 1);
     setDescription("");
     setSelectedTags([]);
@@ -230,6 +241,7 @@ export default function DebugMateWebsitePage() {
 
   async function consumeSseResponse(
     res: Response,
+    requestId: number,
     payload: {
       desc: string;
       imgs: string[];
@@ -239,7 +251,9 @@ export default function DebugMateWebsitePage() {
     },
   ): Promise<boolean> {
     if (!res.body) {
-      setErrorMsg("浏览器未收到流式响应数据，请重试。");
+      if (requestId === activeRequestIdRef.current) {
+        setErrorMsg("浏览器未收到流式响应数据，请重试。");
+      }
       return false;
     }
 
@@ -249,6 +263,7 @@ export default function DebugMateWebsitePage() {
     let finalSuccess = false;
 
     const handleBlock = (block: string) => {
+      if (requestId !== activeRequestIdRef.current) return;
       const lines = block.split(/\r?\n/);
       let eventName = "message";
       const dataLines: string[] = [];
@@ -320,8 +335,16 @@ export default function DebugMateWebsitePage() {
     };
 
     while (true) {
+      if (requestId !== activeRequestIdRef.current) {
+        await reader.cancel().catch(() => {});
+        return false;
+      }
       const { value, done } = await reader.read();
       if (done) break;
+      if (requestId !== activeRequestIdRef.current) {
+        await reader.cancel().catch(() => {});
+        return false;
+      }
       buffer += decoder.decode(value, { stream: true });
       const blocks = buffer.split(/\r?\n\r?\n/);
       buffer = blocks.pop() ?? "";
@@ -332,7 +355,7 @@ export default function DebugMateWebsitePage() {
       }
     }
 
-    if (buffer.trim().length > 0) {
+    if (buffer.trim().length > 0 && requestId === activeRequestIdRef.current) {
       handleBlock(buffer);
     }
 
@@ -352,6 +375,11 @@ export default function DebugMateWebsitePage() {
     startFreshSession?: boolean;
     userFeedbackLabel?: string;
   }): Promise<boolean> {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const requestId = ++activeRequestIdRef.current;
+
     const activeTags = payload.tags ?? selectedTags;
     const isFollowUp = Boolean(payload.appendRound);
     const effectiveDemo = payload.overrideDemoMode ?? demoMode;
@@ -388,6 +416,7 @@ export default function DebugMateWebsitePage() {
       const res = await fetch("/api/diagnose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           description: payload.desc,
           selectedTags: activeTags,
@@ -403,12 +432,19 @@ export default function DebugMateWebsitePage() {
         }),
       });
 
+      if (requestId !== activeRequestIdRef.current) {
+        return false;
+      }
+
       const contentType = res.headers.get("content-type") ?? "";
       if (res.ok && contentType.includes("text/event-stream")) {
-        return await consumeSseResponse(res, payload);
+        return await consumeSseResponse(res, requestId, payload);
       }
 
       const data = (await res.json()) as ApiResponse;
+      if (requestId !== activeRequestIdRef.current) {
+        return false;
+      }
 
       if (!res.ok || "error" in data) {
         setErrorMsg(
@@ -419,15 +455,23 @@ export default function DebugMateWebsitePage() {
 
       applySuccessResult(data, payload);
       return true;
-    } catch {
+    } catch (err) {
+      if (
+        requestId !== activeRequestIdRef.current ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return false;
+      }
       setErrorMsg(
         "无法连接到诊断接口，请确认网络与服务运行正常，或切换右上角“离线演示”重试。",
       );
       return false;
     } finally {
-      setLoading(false);
-      setIsFollowUpLoading(false);
-      setStreamState(null);
+      if (requestId === activeRequestIdRef.current) {
+        setLoading(false);
+        setIsFollowUpLoading(false);
+        setStreamState(null);
+      }
     }
   }
 
@@ -610,6 +654,43 @@ export default function DebugMateWebsitePage() {
         {/* 视图 2：居中专注式排错工作台（像 Perplexity / Kimi 的结果阅读体验） */}
         {activeSection === "workbench" && (
           <div className="mx-auto max-w-4xl px-3.5 pt-5 sm:px-6 sm:pt-8">
+            {/* 统一置顶错误提示：无论首轮失败还是追问失败都清晰可见，支持一键切换离线演示 */}
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mb-4 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-sm text-rose-900"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                  <div className="flex-1">
+                    <p className="font-bold">本次诊断未能完成</p>
+                    <p className="mt-1 text-xs leading-relaxed text-rose-800 sm:text-sm">
+                      {errorMsg}
+                    </p>
+                    {!demoMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDemoMode(true);
+                          setErrorMsg(null);
+                          const retryDesc =
+                            description.trim() ||
+                            sessionSnapshot.description.trim();
+                          if (retryDesc.length > 0 || images.length > 0) {
+                            handleStartDiagnosis(true);
+                          }
+                        }}
+                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                      >
+                        <FlaskConical className="h-3.5 w-3.5" />
+                        <span>一键切到离线演示模式体验</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* 若当前还没有活跃会话且没在加载，展示清爽的居中输入框 */}
             {!hasActiveSession && !showFullSkeleton ? (
               <div className="pt-4">
@@ -622,6 +703,7 @@ export default function DebugMateWebsitePage() {
                   </p>
                 </div>
                 <HeroComposer
+                  hideHeading
                   description={description}
                   onDescriptionChange={setDescription}
                   selectedTags={selectedTags}
@@ -690,39 +772,6 @@ export default function DebugMateWebsitePage() {
                     onSubmit={() => handleStartDiagnosis()}
                     onQuickRunCase={handleQuickRunCase}
                   />
-                )}
-
-                {errorMsg && (
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-sm text-rose-900">
-                    <div className="flex items-start gap-2.5">
-                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-                      <div className="flex-1">
-                        <p className="font-bold">本次诊断未能完成</p>
-                        <p className="mt-1 text-xs leading-relaxed text-rose-800 sm:text-sm">
-                          {errorMsg}
-                        </p>
-                        {!demoMode && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDemoMode(true);
-                              setErrorMsg(null);
-                              if (
-                                description.trim().length > 0 ||
-                                images.length > 0
-                              ) {
-                                handleStartDiagnosis(true);
-                              }
-                            }}
-                            className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
-                          >
-                            <FlaskConical className="h-3.5 w-3.5" />
-                            <span>一键切到离线演示模式体验</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
                 )}
 
                 {showFullSkeleton ? (

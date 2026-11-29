@@ -149,10 +149,16 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
     // SSE 流式诊断模式：边推理/边生成边实时推送进度与安全提醒预览
     if (input.stream) {
       const encoder = new TextEncoder();
+      let closed = false;
       const readable = new ReadableStream<Uint8Array>({
         async start(controller) {
           const send = (event: string, data: unknown) => {
-            controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+            if (closed) return;
+            try {
+              controller.enqueue(encoder.encode(formatSseEvent(event, data)));
+            } catch {
+              closed = true;
+            }
           };
 
           try {
@@ -230,8 +236,18 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
               });
             }
           } finally {
-            controller.close();
+            if (!closed) {
+              closed = true;
+              try {
+                controller.close();
+              } catch {
+                // 客户端提前断开连接时忽略重复关闭
+              }
+            }
           }
+        },
+        cancel() {
+          closed = true;
         },
       });
 

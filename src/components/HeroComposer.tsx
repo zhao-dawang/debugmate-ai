@@ -43,6 +43,7 @@ interface HeroComposerProps {
   onSubmit: () => void;
   onQuickRunCase: (demoCase: DemoCase) => void;
   compact?: boolean;
+  hideHeading?: boolean;
 }
 
 export function HeroComposer({
@@ -60,6 +61,7 @@ export function HeroComposer({
   onSubmit,
   onQuickRunCase,
   compact = false,
+  hideHeading = false,
 }: HeroComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -152,7 +154,7 @@ export function HeroComposer({
 
   return (
     <div className="mx-auto w-full max-w-3xl">
-      {!compact && (
+      {!compact && !hideHeading && (
         <div className="mb-5 text-center sm:mb-7">
           <h1 className="text-[26px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
             硬件排错，
