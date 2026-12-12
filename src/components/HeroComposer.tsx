@@ -156,14 +156,14 @@ export function HeroComposer({
     <div className="mx-auto w-full max-w-3xl">
       {!compact && !hideHeading && (
         <div className="mb-5 text-center sm:mb-7">
-          <h1 className="text-[26px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
+          <h1 className="text-[clamp(21px,7vw,26px)] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
             硬件排错，
             <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
               不再盲目试错
             </span>
           </h1>
-          <p className="mt-2 text-xs text-slate-500 sm:mt-3 sm:text-sm">
-            描述故障或贴一张板子照片，生成匹配你手头工具的排查清单
+          <p className="mt-2 text-balance text-xs text-slate-600 sm:mt-3 sm:text-sm">
+            描述故障或上传电路板照片，按手头的工具生成排查清单
           </p>
         </div>
       )}
