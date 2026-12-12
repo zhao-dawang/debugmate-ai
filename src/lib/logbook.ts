@@ -30,32 +30,42 @@ function generateId(): string {
   return `case-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function persistLogbook(entries: LogbookEntry[], storage?: Pick<Storage, "setItem"> | null) {
-  const target = storage ?? getBrowserStorage();
-  if (!target) return;
+function readLogbook(storage: Pick<Storage, "getItem">): LogbookEntry[] {
+  const raw = storage.getItem(LOGBOOK_STORAGE_KEY);
+  if (!raw) return [];
+  let parsed: unknown;
   try {
-    target.setItem(LOGBOOK_STORAGE_KEY, JSON.stringify(entries));
+    parsed = JSON.parse(raw);
   } catch {
-    // 浏览器隐私模式或空间已满时静默降级，避免页面白屏崩溃
+    return [];
   }
+  if (!Array.isArray(parsed)) return [];
+  const valid: LogbookEntry[] = [];
+  for (const item of parsed) {
+    const checked = LogbookEntrySchema.safeParse(item);
+    if (checked.success) {
+      valid.push(checked.data);
+    }
+  }
+  return valid;
+}
+
+function mutateLogbook(
+  update: (entries: LogbookEntry[]) => LogbookEntry[],
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): LogbookEntry[] {
+  const target = storage ?? getBrowserStorage();
+  if (!target) throw new Error("Logbook storage is unavailable");
+  const next = update(readLogbook(target));
+  target.setItem(LOGBOOK_STORAGE_KEY, JSON.stringify(next));
+  return next;
 }
 
 export function loadLogbook(storage?: Pick<Storage, "getItem"> | null): LogbookEntry[] {
   const target = storage ?? getBrowserStorage();
   if (!target) return [];
   try {
-    const raw = target.getItem(LOGBOOK_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const valid: LogbookEntry[] = [];
-    for (const item of parsed) {
-      const checked = LogbookEntrySchema.safeParse(item);
-      if (checked.success) {
-        valid.push(checked.data);
-      }
-    }
-    return valid;
+    return readLogbook(target);
   } catch {
     return [];
   }
@@ -86,10 +96,7 @@ export function saveLogbookEntry(
 
   // 通过 LogbookEntrySchema 严格过滤字段，确保绝不把原图 Base64 写入 localStorage
   const validated = LogbookEntrySchema.parse(candidate);
-  const current = loadLogbook(storage);
-  const next = [validated, ...current];
-  persistLogbook(next, storage);
-  return next;
+  return mutateLogbook((entries) => [validated, ...entries], storage);
 }
 
 export function updateLogbookNote(
@@ -98,33 +105,31 @@ export function updateLogbookNote(
   title?: string,
   storage?: Pick<Storage, "getItem" | "setItem"> | null,
 ): LogbookEntry[] {
-  const current = loadLogbook(storage);
-  const next = current.map((item) => {
-    if (item.id !== id) return item;
-    const nextTitle =
-      title !== undefined && truncateField(title, MAX_LOGBOOK_TITLE_CHARS)
-        ? truncateField(title, MAX_LOGBOOK_TITLE_CHARS)
-        : truncateField(item.title, MAX_LOGBOOK_TITLE_CHARS);
-    const candidate = {
-      ...item,
-      title: nextTitle,
-      resolutionNote: truncateField(resolutionNote, MAX_LOGBOOK_NOTE_CHARS),
-    };
-    const checked = LogbookEntrySchema.safeParse(candidate);
-    return checked.success ? checked.data : item;
-  });
-  persistLogbook(next, storage);
-  return next;
+  return mutateLogbook(
+    (entries) =>
+      entries.map((item) => {
+        if (item.id !== id) return item;
+        const nextTitle =
+          title !== undefined && truncateField(title, MAX_LOGBOOK_TITLE_CHARS)
+            ? truncateField(title, MAX_LOGBOOK_TITLE_CHARS)
+            : truncateField(item.title, MAX_LOGBOOK_TITLE_CHARS);
+        const candidate = {
+          ...item,
+          title: nextTitle,
+          resolutionNote: truncateField(resolutionNote, MAX_LOGBOOK_NOTE_CHARS),
+        };
+        const checked = LogbookEntrySchema.safeParse(candidate);
+        return checked.success ? checked.data : item;
+      }),
+    storage,
+  );
 }
 
 export function deleteLogbookEntry(
   id: string,
   storage?: Pick<Storage, "getItem" | "setItem"> | null,
 ): LogbookEntry[] {
-  const current = loadLogbook(storage);
-  const next = current.filter((item) => item.id !== id);
-  persistLogbook(next, storage);
-  return next;
+  return mutateLogbook((entries) => entries.filter((item) => item.id !== id), storage);
 }
 
 export function filterLogbookEntries(
