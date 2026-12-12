@@ -17,8 +17,8 @@ import type { LogbookEntry } from "@/lib/schemas";
 
 interface LogbookViewProps {
   entries: LogbookEntry[];
-  onUpdateNote: (id: string, resolutionNote: string) => void;
-  onDelete: (id: string) => void;
+  onUpdateNote: (id: string, resolutionNote: string) => boolean;
+  onDelete: (id: string) => boolean;
   onGoDiagnose: () => void;
   onCopyFeedback?: (ok: boolean) => void;
 }
@@ -193,8 +193,7 @@ export function LogbookView({
                           <button
                             type="button"
                             onClick={() => {
-                              onUpdateNote(entry.id, draftNote.trim());
-                              setEditingId(null);
+                              if (onUpdateNote(entry.id, draftNote.trim())) setEditingId(null);
                             }}
                             className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white"
                           >
@@ -241,8 +240,7 @@ export function LogbookView({
                       <button
                         type="button"
                         onClick={() => {
-                          onDelete(entry.id);
-                          setConfirmDeleteId(null);
+                          if (onDelete(entry.id)) setConfirmDeleteId(null);
                         }}
                         className="rounded-full bg-rose-600 px-3 py-1 font-semibold text-white"
                       >
