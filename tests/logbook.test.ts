@@ -65,6 +65,50 @@ const SAMPLE_DIAGNOSIS: DiagnoseResponse = {
 };
 
 describe("logbook localStorage utilities", () => {
+  it("reports failed writes without replacing the stored entries", () => {
+    const storage = createMemoryStorage();
+    const entry = {
+      title: "电源排查",
+      faultInput: { description: "板子未上电", selectedTags: [] },
+      diagnosis: SAMPLE_DIAGNOSIS,
+      resolutionNote: "排查中",
+      hadImages: false,
+    };
+    const saved = saveLogbookEntry(entry, storage);
+    const fullStorage = {
+      getItem: storage.getItem,
+      setItem: () => {
+        throw new DOMException("Full", "QuotaExceededError");
+      },
+    };
+
+    expect(() => saveLogbookEntry(entry, fullStorage)).toThrow();
+    expect(() => updateLogbookNote(saved[0].id, "新备注", undefined, fullStorage)).toThrow();
+    expect(() => deleteLogbookEntry(saved[0].id, fullStorage)).toThrow();
+    expect(loadLogbook(storage)).toEqual(saved);
+  });
+
+  it("does not overwrite existing entries if reading the storage fails", () => {
+    const storage = createMemoryStorage();
+    const entry = {
+      title: "电源排查",
+      faultInput: { description: "板子未上电", selectedTags: [] },
+      diagnosis: SAMPLE_DIAGNOSIS,
+      resolutionNote: "",
+      hadImages: false,
+    };
+    const saved = saveLogbookEntry(entry, storage);
+    const unreadableStorage = {
+      getItem: () => {
+        throw new DOMException("Unavailable", "SecurityError");
+      },
+      setItem: storage.setItem,
+    };
+
+    expect(() => saveLogbookEntry(entry, unreadableStorage)).toThrow();
+    expect(loadLogbook(storage)).toEqual(saved);
+  });
+
   it("prepends entries under debugmate_logbook_v1 and never persists raw base64 image data", () => {
     const storage = createMemoryStorage();
     const extraImageInput = {
