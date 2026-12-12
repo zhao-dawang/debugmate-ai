@@ -79,7 +79,7 @@ export default function DebugMateWebsitePage() {
     null,
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const [pendingClarify, setPendingClarify] = useState<{
     data: ClarifyResponse;
@@ -108,11 +108,12 @@ export default function DebugMateWebsitePage() {
     }
   }
 
-  function showToast(msg: string) {
-    setToastMsg(msg);
+  function showToast(message: string, isError = false) {
+    const next = { message, isError };
+    setToast(next);
     setTimeout(() => {
-      setToastMsg((curr) => (curr === msg ? null : curr));
-    }, 3000);
+      setToast((current) => (current === next ? null : current));
+    }, isError ? 5000 : 3000);
   }
 
   function handleToggleTag(tag: string) {
@@ -548,23 +549,36 @@ export default function DebugMateWebsitePage() {
     });
   }
 
+  function applyLogbookChange(change: () => LogbookEntry[], successMessage: string) {
+    try {
+      setLogbook(change());
+      showToast(successMessage);
+      return true;
+    } catch {
+      showToast("经验本操作失败，请检查浏览器的本地存储权限或可用空间后重试。", true);
+      return false;
+    }
+  }
+
   function handleConfirmSaveLog(title: string, resolutionNote: string) {
     const latest = rounds[rounds.length - 1];
     if (!latest) return;
 
-    const updated = saveLogbookEntry({
-      title,
-      faultInput: {
-        description: sessionSnapshot.description || description,
-        selectedTags: sessionSnapshot.selectedTags,
-      },
-      diagnosis: latest.diagnosis,
-      resolutionNote,
-      hadImages: sessionSnapshot.hadImages || images.length > 0,
-    });
-    setLogbook(updated);
-    setSaveModalOpen(false);
-    showToast("已保存到「我的经验本」！");
+    const saved = applyLogbookChange(
+      () =>
+        saveLogbookEntry({
+          title,
+          faultInput: {
+            description: sessionSnapshot.description || description,
+            selectedTags: sessionSnapshot.selectedTags,
+          },
+          diagnosis: latest.diagnosis,
+          resolutionNote,
+          hadImages: sessionSnapshot.hadImages || images.length > 0,
+        }),
+      "已保存到「我的经验本」！",
+    );
+    if (saved) setSaveModalOpen(false);
   }
 
   const latestRound = rounds[rounds.length - 1];
@@ -590,10 +604,17 @@ export default function DebugMateWebsitePage() {
         hasActiveSession={hasActiveSession}
       />
 
-      {toastMsg && (
-        <div className="fixed inset-x-3.5 bottom-4 z-40 flex items-center justify-center gap-2 rounded-2xl bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md sm:inset-x-auto sm:right-5 sm:bottom-5">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span>{toastMsg}</span>
+      {toast && (
+        <div
+          role={toast.isError ? "alert" : "status"}
+          className="pointer-events-none fixed inset-x-3.5 bottom-4 z-[60] flex items-center justify-center gap-2 rounded-2xl bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md sm:inset-x-auto sm:right-5 sm:bottom-5"
+        >
+          {toast.isError ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
 
@@ -820,14 +841,12 @@ export default function DebugMateWebsitePage() {
         {activeSection === "logbook" && (
           <LogbookView
             entries={logbook}
-            onUpdateNote={(id, note) => {
-              setLogbook(updateLogbookNote(id, note));
-              showToast("解决备注已更新");
-            }}
-            onDelete={(id) => {
-              setLogbook(deleteLogbookEntry(id));
-              showToast("已删除该条调试记录");
-            }}
+            onUpdateNote={(id, note) =>
+              applyLogbookChange(() => updateLogbookNote(id, note), "解决备注已更新")
+            }
+            onDelete={(id) =>
+              applyLogbookChange(() => deleteLogbookEntry(id), "已删除该条调试记录")
+            }
             onGoDiagnose={() => navigateTo("home")}
             onCopyFeedback={(ok) => {
               if (!ok) {
