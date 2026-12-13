@@ -220,6 +220,7 @@ describe("POST /api/diagnose", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(res.headers.get("cache-control")).toContain("no-store");
     const sseText = await res.text();
     expect(sseText).toContain("event: status");
     expect(sseText).toContain("event: thinking");

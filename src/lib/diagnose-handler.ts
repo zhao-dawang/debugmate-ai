@@ -128,7 +128,9 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
         elapsedMs: Math.max(1, Date.now() - startMs),
         speedMode: input.speedMode,
       };
-      return NextResponse.json({ ...demo, meta }, { status: 200 });
+      return NextResponse.json({ ...demo, meta }, {
+        headers: { "Cache-Control": "no-store" },
+      });
     }
 
     const clientIp = getClientIp(request);
@@ -255,7 +257,7 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
         status: 200,
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
+          "Cache-Control": "no-store, no-transform",
           Connection: "keep-alive",
           "X-Accel-Buffering": "no",
           "X-RateLimit-Remaining": String(limitResult.remaining),
@@ -273,7 +275,10 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
         { ...result, isDemo: false, meta },
         {
           status: 200,
-          headers: { "X-RateLimit-Remaining": String(limitResult.remaining) },
+          headers: {
+            "Cache-Control": "no-store",
+            "X-RateLimit-Remaining": String(limitResult.remaining),
+          },
         },
       );
     } catch (err) {
