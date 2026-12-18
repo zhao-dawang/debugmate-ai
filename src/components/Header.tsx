@@ -140,7 +140,7 @@ export function Header({
               }`}
             >
               <Sparkles className="h-3 w-3" />
-              <span>在线 AI</span>
+              <span>魔搭 AI ↗</span>
             </button>
             <button
               type="button"

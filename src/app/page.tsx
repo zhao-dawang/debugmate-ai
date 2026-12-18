@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -35,7 +35,7 @@ import {
   saveTools,
   updateLogbookNote,
 } from "@/lib/logbook";
-import { DEFAULT_TOOLS, type DemoCase } from "@/lib/presets";
+import { getDemoResponse, DEFAULT_TOOLS, type DemoCase } from "@/lib/presets";
 import type {
   AiResult,
   ClarificationAnswer,
@@ -47,7 +47,6 @@ import type {
 } from "@/lib/schemas";
 
 type ApiSuccess = AiResult & { isDemo?: boolean; meta?: DiagnoseMeta };
-type ApiResponse = ApiSuccess | { error: string; code?: string };
 
 interface SessionSnapshot {
   description: string;
@@ -57,7 +56,7 @@ interface SessionSnapshot {
 
 export default function DebugMateWebsitePage() {
   const [activeSection, setActiveSection] = useState<SiteSection>("home");
-  const [demoMode, setDemoMode] = useState(false);
+  const [demoMode, setDemoMode] = useState(true);
   const [speedMode, setSpeedMode] = useState<SpeedMode>("fast");
 
   const [description, setDescription] = useState("");
@@ -90,15 +89,11 @@ export default function DebugMateWebsitePage() {
   const [logbook, setLogbook] = useState<LogbookEntry[]>([]);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
 
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const activeRequestIdRef = useRef(0);
 
   useEffect(() => {
     setTools(loadSavedTools());
     setLogbook(loadLogbook());
-    return () => {
-      abortControllerRef.current?.abort();
-    };
+
   }, []);
 
   function navigateTo(section: SiteSection) {
@@ -114,6 +109,10 @@ export default function DebugMateWebsitePage() {
     setTimeout(() => {
       setToast((current) => (current === next ? null : current));
     }, isError ? 5000 : 3000);
+  }
+
+  function openStudio() {
+    window.open("https://www.modelscope.cn/studios/zyynoah/debugmate-ai", "_blank", "noopener,noreferrer");
   }
 
   function handleToggleTag(tag: string) {
@@ -133,9 +132,6 @@ export default function DebugMateWebsitePage() {
   }
 
   function handleNewSession(goHome = false) {
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    activeRequestIdRef.current += 1;
     setLoading(false);
     setIsFollowUpLoading(false);
     setSessionId((id) => id + 1);
@@ -162,7 +158,7 @@ export default function DebugMateWebsitePage() {
     setErrorMsg(null);
     setEditingPromptInWorkbench(false);
     navigateTo("workbench");
-    void callDiagnoseApi({
+    void runDemo({
       desc: demoCase.description,
       tags: nextTags,
       imgs: [],
@@ -179,7 +175,7 @@ export default function DebugMateWebsitePage() {
     setErrorMsg(null);
     setEditingPromptInWorkbench(false);
     navigateTo("workbench");
-    void callDiagnoseApi({
+    void runDemo({
       desc: guide.promptTemplate,
       tags: nextTags,
       imgs: [],
@@ -240,130 +236,7 @@ export default function DebugMateWebsitePage() {
     }
   }
 
-  async function consumeSseResponse(
-    res: Response,
-    requestId: number,
-    payload: {
-      desc: string;
-      imgs: string[];
-      clarificationAnswers?: ClarificationAnswer[];
-      appendRound?: boolean;
-      userFeedbackLabel?: string;
-    },
-  ): Promise<boolean> {
-    if (!res.body) {
-      if (requestId === activeRequestIdRef.current) {
-        setErrorMsg("浏览器未收到流式响应数据，请重试。");
-      }
-      return false;
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-    let finalSuccess = false;
-
-    const handleBlock = (block: string) => {
-      if (requestId !== activeRequestIdRef.current) return;
-      const lines = block.split(/\r?\n/);
-      let eventName = "message";
-      const dataLines: string[] = [];
-      for (const line of lines) {
-        if (line.startsWith("event:")) {
-          eventName = line.slice(6).trim();
-        } else if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trim());
-        }
-      }
-      if (dataLines.length === 0) return;
-
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
-      } catch {
-        return;
-      }
-
-      if (eventName === "status") {
-        setStreamState((prev) => ({
-          stage:
-            (parsed.stage as StreamProgressState["stage"]) ??
-            prev?.stage ??
-            "connecting",
-          stageLabel: String(parsed.label ?? prev?.stageLabel ?? ""),
-          thinkingText: prev?.thinkingText ?? "",
-          partialSummary: prev?.partialSummary,
-          partialSafetyAlert: prev?.partialSafetyAlert,
-          receivedChars: prev?.receivedChars ?? 0,
-        }));
-      } else if (eventName === "thinking") {
-        const delta = String(parsed.delta ?? "");
-        if (!delta) return;
-        setStreamState((prev) => ({
-          stage: "thinking",
-          stageLabel: prev?.stageLabel || "AI 老师傅正在深度推演故障链路…",
-          thinkingText: (prev?.thinkingText ?? "") + delta,
-          partialSummary: prev?.partialSummary,
-          partialSafetyAlert: prev?.partialSafetyAlert,
-          receivedChars: prev?.receivedChars ?? 0,
-        }));
-      } else if (eventName === "progress") {
-        setStreamState((prev) => ({
-          stage: "generating",
-          stageLabel: prev?.stageLabel || "正在生成结构化安全提醒与排查步骤…",
-          thinkingText: prev?.thinkingText ?? "",
-          partialSummary:
-            typeof parsed.summary === "string"
-              ? parsed.summary
-              : prev?.partialSummary,
-          partialSafetyAlert:
-            typeof parsed.safetyAlert === "string"
-              ? parsed.safetyAlert
-              : prev?.partialSafetyAlert,
-          receivedChars:
-            typeof parsed.chars === "number"
-              ? parsed.chars
-              : (prev?.receivedChars ?? 0),
-        }));
-      } else if (eventName === "result") {
-        finalSuccess = true;
-        applySuccessResult(parsed as unknown as ApiSuccess, payload);
-      } else if (eventName === "error") {
-        setErrorMsg(
-          String(parsed.error ?? "流式诊断过程中出错，请重试或切换离线演示。"),
-        );
-      }
-    };
-
-    while (true) {
-      if (requestId !== activeRequestIdRef.current) {
-        await reader.cancel().catch(() => {});
-        return false;
-      }
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (requestId !== activeRequestIdRef.current) {
-        await reader.cancel().catch(() => {});
-        return false;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split(/\r?\n\r?\n/);
-      buffer = blocks.pop() ?? "";
-      for (const block of blocks) {
-        if (block.trim().length > 0) {
-          handleBlock(block);
-        }
-      }
-    }
-
-    if (buffer.trim().length > 0 && requestId === activeRequestIdRef.current) {
-      handleBlock(buffer);
-    }
-
-    return finalSuccess;
-  }
-
-  async function callDiagnoseApi(payload: {
+  async function runDemo(payload: {
     desc: string;
     tags?: string[];
     imgs: string[];
@@ -371,20 +244,15 @@ export default function DebugMateWebsitePage() {
     checkedSteps?: string[];
     clarificationAnswers?: ClarificationAnswer[];
     skipClarify?: boolean;
-    overrideDemoMode?: boolean;
     appendRound?: boolean;
     startFreshSession?: boolean;
     userFeedbackLabel?: string;
   }): Promise<boolean> {
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    const requestId = ++activeRequestIdRef.current;
-
     const activeTags = payload.tags ?? selectedTags;
-    const isFollowUp = Boolean(payload.appendRound);
-    const effectiveDemo = payload.overrideDemoMode ?? demoMode;
-
+    if (payload.imgs.length) {
+      setErrorMsg("演示模式仅支持文字。请移除图片，或前往魔搭识图。");
+      return false;
+    }
     if (payload.startFreshSession) {
       setSessionId((id) => id + 1);
       setPendingClarify(null);
@@ -396,100 +264,37 @@ export default function DebugMateWebsitePage() {
       });
     }
 
-    setLoading(true);
-    setIsFollowUpLoading(isFollowUp);
-    setStreamState(
-      effectiveDemo
-        ? null
-        : {
-            stage: "connecting",
-            stageLabel:
-              speedMode === "deep"
-                ? "正在连接大模型进入深度推理…"
-                : "正在以极速模式请求诊断…",
-            thinkingText: "",
-            receivedChars: 0,
-          },
-    );
     setErrorMsg(null);
-
-    try {
-      const res = await fetch("/api/diagnose", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          description: payload.desc,
-          selectedTags: activeTags,
-          tools,
-          images: payload.imgs,
-          history: payload.history ?? [],
-          checkedSteps: payload.checkedSteps ?? [],
-          clarificationAnswers: payload.clarificationAnswers ?? [],
-          skipClarify: payload.skipClarify ?? false,
-          demoMode: effectiveDemo,
-          speedMode,
-          stream: !effectiveDemo,
-        }),
-      });
-
-      if (requestId !== activeRequestIdRef.current) {
-        return false;
-      }
-
-      const contentType = res.headers.get("content-type") ?? "";
-      if (res.ok && contentType.includes("text/event-stream")) {
-        return await consumeSseResponse(res, requestId, payload);
-      }
-
-      const data = (await res.json()) as ApiResponse;
-      if (requestId !== activeRequestIdRef.current) {
-        return false;
-      }
-
-      if (!res.ok || "error" in data) {
-        setErrorMsg(
-          "error" in data ? data.error : "诊断请求失败，请稍后重试。",
-        );
-        return false;
-      }
-
-      applySuccessResult(data, payload);
-      return true;
-    } catch (err) {
-      if (
-        requestId !== activeRequestIdRef.current ||
-        (err instanceof DOMException && err.name === "AbortError")
-      ) {
-        return false;
-      }
-      setErrorMsg(
-        "无法连接到诊断接口，请确认网络与服务运行正常，或切换右上角“离线演示”重试。",
-      );
-      return false;
-    } finally {
-      if (requestId === activeRequestIdRef.current) {
-        setLoading(false);
-        setIsFollowUpLoading(false);
-        setStreamState(null);
-      }
-    }
+    const data = getDemoResponse({
+      description: payload.desc,
+      selectedTags: activeTags,
+      tools,
+      images: [],
+      history: payload.history ?? [],
+      checkedSteps: payload.checkedSteps ?? [],
+      clarificationAnswers: payload.clarificationAnswers ?? [],
+      skipClarify: payload.skipClarify ?? false,
+      demoMode: true,
+      speedMode,
+      stream: false,
+    });
+    applySuccessResult(data, payload);
+    return true;
   }
 
-  function handleStartDiagnosis(overrideDemo?: boolean) {
+  function handleStartDiagnosis() {
     setEditingPromptInWorkbench(false);
     navigateTo("workbench");
-    void callDiagnoseApi({
+    void runDemo({
       desc: description,
       imgs: images,
-      overrideDemoMode: overrideDemo,
       appendRound: false,
       startFreshSession: true,
     });
   }
 
   function handleSubmitClarification(answers: ClarificationAnswer[]) {
-    void callDiagnoseApi({
+    void runDemo({
       desc: sessionSnapshot.description || description,
       tags: sessionSnapshot.selectedTags,
       imgs: images,
@@ -500,7 +305,7 @@ export default function DebugMateWebsitePage() {
   }
 
   function handleSkipClarification() {
-    void callDiagnoseApi({
+    void runDemo({
       desc: sessionSnapshot.description || description,
       tags: sessionSnapshot.selectedTags,
       imgs: images,
@@ -537,7 +342,7 @@ export default function DebugMateWebsitePage() {
           .map((s) => s.title)
       : [];
 
-    return callDiagnoseApi({
+    return runDemo({
       desc: feedback || "（附上了新的测量照片，请结合前序排查继续判断）",
       tags: sessionSnapshot.selectedTags,
       imgs: followUpImages,
@@ -592,12 +397,13 @@ export default function DebugMateWebsitePage() {
         onNavigate={navigateTo}
         demoMode={demoMode}
         onToggleDemoMode={(next) => {
+          if (!next) return openStudio();
           setDemoMode(next);
           setErrorMsg(null);
           showToast(
             next
               ? "已切换到离线演示模式（免 Key 免费体验预设案例）"
-              : "已切换到在线 AI 模式（默认极速流式响应）",
+              : "已切换到在线 AI 模式",
           );
         }}
         logbookCount={logbook.length}
@@ -624,15 +430,15 @@ export default function DebugMateWebsitePage() {
             <span className="inline-flex items-center gap-1.5">
               <FlaskConical className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span>
-                当前为<strong>离线演示模式</strong>（免 Key 免费试玩）
+                <strong>本地演示</strong>使用预设案例，图片识别请前往魔搭。
               </span>
             </span>
             <button
               type="button"
-              onClick={() => setDemoMode(false)}
+              onClick={openStudio}
               className="shrink-0 whitespace-nowrap font-bold text-amber-800 underline hover:text-amber-950"
             >
-              切回在线 AI
+              前往魔搭诊断 ↗
             </button>
           </div>
         </div>
@@ -698,7 +504,7 @@ export default function DebugMateWebsitePage() {
                             description.trim() ||
                             sessionSnapshot.description.trim();
                           if (retryDesc.length > 0 || images.length > 0) {
-                            handleStartDiagnosis(true);
+                            handleStartDiagnosis();
                           }
                         }}
                         className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
