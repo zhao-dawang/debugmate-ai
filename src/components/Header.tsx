@@ -1,5 +1,7 @@
 "use client";
 
+import { isPages } from "@/lib/pages";
+
 import {
   BookOpen,
   Compass,
@@ -140,7 +142,7 @@ export function Header({
               }`}
             >
               <Sparkles className="h-3 w-3" />
-              <span>在线 AI</span>
+              <span>{isPages ? "魔搭 AI ↗" : "在线 AI"}</span>
             </button>
             <button
               type="button"

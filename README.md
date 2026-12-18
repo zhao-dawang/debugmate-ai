@@ -78,3 +78,9 @@ pnpm build      # 生产构建
 
 - 设计文档：[docs/superpowers/specs/2026-11-27-hardware-debug-assistant-design.md](docs/superpowers/specs/2026-11-27-hardware-debug-assistant-design.md)
 - 开发笔记：[LEARNING_LOG.md](LEARNING_LOG.md)
+
+## GitHub Pages 静态版
+
+公开入口 https://zhao-dawang.github.io/debugmate-ai/ 。推送到 main 后，GitHub Actions 运行测试并构建完整版与静态版，通过后发布静态产物。也可在 Actions 中选择 main 手动重跑。旧 static-frontend 和 gh-pages 分支仅保留历史版本。
+
+静态构建在仓库根目录设置 NEXT_PUBLIC_PAGES=true 后运行 pnpm build，产物为 out。演示使用浏览器内的预设案例。在线功能跳转魔搭原站。

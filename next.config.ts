@@ -4,7 +4,9 @@ const useStandalone =
   process.env.NEXT_OUTPUT_STANDALONE === "true" || process.platform !== "win32";
 
 const nextConfig: NextConfig = {
-  ...(useStandalone ? { output: "standalone" as const } : {}),
+  ...(process.env.NEXT_PUBLIC_PAGES === "true"
+    ? { output: "export" as const, basePath: "/debugmate-ai" }
+    : useStandalone ? { output: "standalone" as const } : {}),
   images: {
     unoptimized: true,
   },

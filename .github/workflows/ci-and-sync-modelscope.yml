@@ -42,6 +42,40 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           NEXT_OUTPUT_STANDALONE: "true"
         run: pnpm build
+      - name: Build static site
+        env:
+          NEXT_PUBLIC_PAGES: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm build
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: out
+          retention-days: 1
+
+  deploy-pages:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: ci
+    runs-on: ubuntu-latest
+    concurrency: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check that this is still the latest main commit
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+      - uses: actions/deploy-pages@v5
+        id: deployment
+        if: steps.revision.outputs.current == github.sha
 
   sync-modelscope:
     name: 自动同步部署至魔搭创空间

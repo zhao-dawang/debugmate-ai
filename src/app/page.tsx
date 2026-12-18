@@ -35,7 +35,8 @@ import {
   saveTools,
   updateLogbookNote,
 } from "@/lib/logbook";
-import { DEFAULT_TOOLS, type DemoCase } from "@/lib/presets";
+import { isPages, openStudio } from "@/lib/pages";
+import { getDemoResponse, DEFAULT_TOOLS, type DemoCase } from "@/lib/presets";
 import type {
   AiResult,
   ClarificationAnswer,
@@ -57,7 +58,7 @@ interface SessionSnapshot {
 
 export default function DebugMateWebsitePage() {
   const [activeSection, setActiveSection] = useState<SiteSection>("home");
-  const [demoMode, setDemoMode] = useState(false);
+  const [demoMode, setDemoMode] = useState(isPages);
   const [speedMode, setSpeedMode] = useState<SpeedMode>("fast");
 
   const [description, setDescription] = useState("");
@@ -383,7 +384,7 @@ export default function DebugMateWebsitePage() {
 
     const activeTags = payload.tags ?? selectedTags;
     const isFollowUp = Boolean(payload.appendRound);
-    const effectiveDemo = payload.overrideDemoMode ?? demoMode;
+    const effectiveDemo = isPages || (payload.overrideDemoMode ?? demoMode);
 
     if (payload.startFreshSession) {
       setSessionId((id) => id + 1);
@@ -414,23 +415,32 @@ export default function DebugMateWebsitePage() {
     setErrorMsg(null);
 
     try {
+      const input = {
+        description: payload.desc,
+        selectedTags: activeTags,
+        tools,
+        images: payload.imgs,
+        history: payload.history ?? [],
+        checkedSteps: payload.checkedSteps ?? [],
+        clarificationAnswers: payload.clarificationAnswers ?? [],
+        skipClarify: payload.skipClarify ?? false,
+        demoMode: effectiveDemo,
+        speedMode,
+        stream: !effectiveDemo,
+      };
+      if (isPages) {
+        if (input.images.length) {
+          setErrorMsg("本地演示仅支持文字。请移除图片，或前往魔搭识图。");
+          return false;
+        }
+        applySuccessResult(getDemoResponse(input), payload);
+        return true;
+      }
       const res = await fetch("/api/diagnose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({
-          description: payload.desc,
-          selectedTags: activeTags,
-          tools,
-          images: payload.imgs,
-          history: payload.history ?? [],
-          checkedSteps: payload.checkedSteps ?? [],
-          clarificationAnswers: payload.clarificationAnswers ?? [],
-          skipClarify: payload.skipClarify ?? false,
-          demoMode: effectiveDemo,
-          speedMode,
-          stream: !effectiveDemo,
-        }),
+        body: JSON.stringify(input),
       });
 
       if (requestId !== activeRequestIdRef.current) {
@@ -592,6 +602,7 @@ export default function DebugMateWebsitePage() {
         onNavigate={navigateTo}
         demoMode={demoMode}
         onToggleDemoMode={(next) => {
+          if (isPages && !next) return openStudio();
           setDemoMode(next);
           setErrorMsg(null);
           showToast(
@@ -624,15 +635,15 @@ export default function DebugMateWebsitePage() {
             <span className="inline-flex items-center gap-1.5">
               <FlaskConical className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span>
-                当前为<strong>离线演示模式</strong>（免 Key 免费试玩）
+                {isPages ? "本地演示使用预设案例，图片识别请前往魔搭。" : "当前为离线演示模式（免 Key 免费试玩）"}
               </span>
             </span>
             <button
               type="button"
-              onClick={() => setDemoMode(false)}
+              onClick={isPages ? openStudio : () => setDemoMode(false)}
               className="shrink-0 whitespace-nowrap font-bold text-amber-800 underline hover:text-amber-950"
             >
-              切回在线 AI
+              {isPages ? "前往魔搭诊断 ↗" : "切回在线 AI"}
             </button>
           </div>
         </div>
