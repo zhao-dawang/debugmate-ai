@@ -124,7 +124,7 @@ export function buildUserMessageContent(
 
   if (req.checkedSteps.length > 0) {
     sections.push(
-      `【用户已勾选完成的排查步骤】\n- ${req.checkedSteps.join("\n- ")}`,
+      `【用户记录的排查结果（未提供的读数不能推定）】\n- ${req.checkedSteps.join("\n- ")}`,
     );
   }
 

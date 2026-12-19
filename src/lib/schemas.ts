@@ -89,6 +89,12 @@ export const TroubleshootStepSchema = z.object({
   ifAbnormal: z.string().trim().min(1),
 });
 
+export const StepObservationSchema = z.object({
+  stepId: z.string().trim().min(1),
+  outcome: z.enum(["normal", "abnormal"]),
+});
+export type StepObservation = z.infer<typeof StepObservationSchema>;
+
 export const DiagnoseResponseSchema = z.object({
   mode: z.literal("diagnose"),
   summary: z.string().trim().min(1),
@@ -122,6 +128,7 @@ export const LogbookEntrySchema = z.object({
     selectedTags: z.array(z.string()).default([]),
   }),
   diagnosis: DiagnoseResponseSchema,
+  observations: z.array(StepObservationSchema).max(8).optional(),
   resolutionNote: z.string().max(2000).default(""),
   hadImages: z.boolean().default(false),
 });

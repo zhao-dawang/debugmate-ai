@@ -3,7 +3,9 @@ import type {
   ClarifyQuestion,
   DiagnoseResponse,
   HistoryTurn,
+  StepObservation,
 } from "./schemas";
+import { describeStepObservations } from "./diagnosis-progress";
 
 const MAX_HISTORY_TURNS = 12;
 const MAX_HISTORY_SUMMARY_CHARS = 1000;
@@ -13,6 +15,7 @@ const MAX_CLARIFY_ANSWER_CHARS = 500;
 export interface RoundHistorySource {
   userFeedback?: string;
   diagnosis: DiagnoseResponse;
+  observations?: StepObservation[];
 }
 
 function clampText(text: string, maxLen: number): string {
@@ -83,6 +86,13 @@ export function buildFollowUpHistory(rounds: RoundHistorySource[]): HistoryTurn[
       role: "assistant",
       summary: summarizeAssistantRound(round.diagnosis),
     });
+    const observed = describeStepObservations(round.diagnosis.steps, round.observations ?? []);
+    if (observed.length > 0) {
+      allTurns.push({
+        role: "user",
+        summary: clampText(`检查结果（仅用户标记，未包含读数）：${observed.join("；")}`, MAX_HISTORY_SUMMARY_CHARS),
+      });
+    }
   }
 
   if (allTurns.length <= MAX_HISTORY_TURNS) {

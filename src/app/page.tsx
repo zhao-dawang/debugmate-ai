@@ -27,6 +27,7 @@ import {
   buildFollowUpHistory,
   buildRoundOneContext,
 } from "@/lib/conversation";
+import { describeStepObservations, updateStepObservation, type StepOutcome } from "@/lib/diagnosis-progress";
 import type { HardwareGuide } from "@/lib/knowledge";
 import {
   deleteLogbookEntry,
@@ -246,7 +247,7 @@ export default function DebugMateWebsitePage() {
           meta: data.meta,
           userFeedback: payload.userFeedbackLabel,
           diagnosis: data,
-          checkedStepIds: [],
+          observations: [],
         },
       ]);
     } else {
@@ -261,7 +262,7 @@ export default function DebugMateWebsitePage() {
             payload.imgs.length > 0,
           ),
           diagnosis: data,
-          checkedStepIds: [],
+          observations: [],
         },
       ]);
     }
@@ -550,16 +551,13 @@ export default function DebugMateWebsitePage() {
     });
   }
 
-  function handleToggleStep(roundIndex: number, stepId: string) {
+  function handleObserveStep(roundIndex: number, stepId: string, outcome: StepOutcome | null) {
     setRounds((prev) =>
       prev.map((round, idx) => {
-        if (idx !== roundIndex) return round;
-        const exists = round.checkedStepIds.includes(stepId);
+        if (idx !== roundIndex || !round.diagnosis.steps.some((step) => step.id === stepId)) return round;
         return {
           ...round,
-          checkedStepIds: exists
-            ? round.checkedStepIds.filter((id) => id !== stepId)
-            : [...round.checkedStepIds, stepId],
+          observations: updateStepObservation(round.observations, stepId, outcome),
         };
       }),
     );
@@ -572,18 +570,12 @@ export default function DebugMateWebsitePage() {
     const history = buildFollowUpHistory(rounds);
 
     const latestRound = rounds[rounds.length - 1];
-    const checkedTitles = latestRound
-      ? latestRound.diagnosis.steps
-          .filter((s) => latestRound.checkedStepIds.includes(s.id))
-          .map((s) => s.title)
-      : [];
-
     return callDiagnoseApi({
       desc: feedback || "（附上了新的测量照片，请结合前序排查继续判断）",
       tags: sessionSnapshot.selectedTags,
       imgs: followUpImages,
       history,
-      checkedSteps: checkedTitles,
+      checkedSteps: latestRound ? describeStepObservations(latestRound.diagnosis.steps, latestRound.observations) : [],
       skipClarify: true,
       appendRound: true,
       userFeedbackLabel: feedback || "上传了新的测量照片",
@@ -620,6 +612,7 @@ export default function DebugMateWebsitePage() {
             selectedTags: sessionSnapshot.selectedTags,
           },
           diagnosis: latest.diagnosis,
+          observations: latest.observations,
           resolutionNote,
           hadImages: sessionSnapshot.hadImages || images.length > 0,
         }),
@@ -791,22 +784,19 @@ export default function DebugMateWebsitePage() {
                 />
               </div>
             ) : (
-              <div className="space-y-5">
-                {/* 顶部精简当前问题上下文条 */}
-                <div className="studio-card flex flex-col gap-3 rounded-2xl px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                      <span className="font-bold text-slate-600">当前排查问题</span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        <Wrench className="h-3 w-3" />
-                        {tools.length > 0 ? tools.join(" · ") : "仅目视检查"}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm font-semibold text-slate-900 sm:truncate">
+              <div className="space-y-3 sm:space-y-4">
+                <div className="studio-card flex flex-wrap items-start justify-between gap-2 rounded-2xl px-3 py-2 sm:px-5">
+                  <details className="min-w-0 flex-1 pt-1 text-xs text-slate-700">
+                    <summary className="cursor-pointer py-1 text-xs font-semibold">本轮故障描述</summary>
+                    <p className="mt-1 break-words">
                       {sessionSnapshot.description || "（通过现场图片发起排查）"}
                     </p>
-                  </div>
-                  <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
+                    <p className="mt-1 flex items-start gap-1 break-words text-slate-600">
+                      <Wrench className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>{tools.length > 0 ? tools.join(" · ") : "仅目视检查"}</span>
+                    </p>
+                  </details>
+                  <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingPromptInWorkbench((v) => !v)}
@@ -865,7 +855,7 @@ export default function DebugMateWebsitePage() {
                     rounds={rounds}
                     faultSnapshot={sessionSnapshot}
                     loading={loading}
-                    onToggleStep={handleToggleStep}
+                    onObserveStep={handleObserveStep}
                     onFollowUp={handleFollowUp}
                     onOpenSaveModal={() => setSaveModalOpen(true)}
                     onCopySuccess={(ok) =>

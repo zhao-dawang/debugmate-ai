@@ -7,16 +7,13 @@ import {
   Brain,
   Camera,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Circle,
   Copy,
   Loader2,
   MessageSquarePlus,
   Search,
   Send,
-  Wrench,
   X,
   Zap,
 } from "lucide-react";
@@ -24,12 +21,15 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import { compressImageFile } from "@/lib/image-compress";
 import { ImageSourceSheet } from "./ImageSourceSheet";
 import { exportDiagnosisToMarkdown } from "@/lib/logbook";
+import { getStepProgress, observationLabels, type StepOutcome } from "@/lib/diagnosis-progress";
+import { DiagnosisSteps } from "./DiagnosisSteps";
 import { isPages, openStudio } from "@/lib/pages";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_IMAGES,
   type DiagnoseMeta,
   type DiagnoseResponse,
+  type StepObservation,
 } from "@/lib/schemas";
 
 export interface DiagnosisRound {
@@ -38,14 +38,14 @@ export interface DiagnosisRound {
   meta?: DiagnoseMeta;
   userFeedback?: string;
   diagnosis: DiagnoseResponse;
-  checkedStepIds: string[];
+  observations: StepObservation[];
 }
 
 interface DiagnosisCardProps {
   rounds: DiagnosisRound[];
   faultSnapshot: { description: string; selectedTags: string[] };
   loading: boolean;
-  onToggleStep: (roundIndex: number, stepId: string) => void;
+  onObserveStep: (roundIndex: number, stepId: string, outcome: StepOutcome | null) => void;
   onFollowUp: (feedback: string, images: string[]) => Promise<boolean>;
   onOpenSaveModal: () => void;
   onCopySuccess?: (ok: boolean) => void;
@@ -65,7 +65,7 @@ export function DiagnosisCard({
   rounds,
   faultSnapshot,
   loading,
-  onToggleStep,
+  onObserveStep,
   onFollowUp,
   onOpenSaveModal,
   onCopySuccess,
@@ -85,14 +85,7 @@ export function DiagnosisCard({
   const latestIndex = rounds.length - 1;
   const latestRound = rounds[latestIndex];
   const prevRounds = rounds.slice(0, latestIndex);
-  const { diagnosis, checkedStepIds } = latestRound;
-
-  const completedCount = diagnosis.steps.filter((s) =>
-    checkedStepIds.includes(s.id),
-  ).length;
-  const progressPct = Math.round(
-    (completedCount / Math.max(1, diagnosis.steps.length)) * 100,
-  );
+  const { diagnosis, observations } = latestRound;
 
   const canSendFollowUp =
     !loading &&
@@ -149,7 +142,7 @@ export function DiagnosisCard({
   }
 
   async function handleCopyReport() {
-    const md = exportDiagnosisToMarkdown(diagnosis, faultSnapshot);
+    const md = exportDiagnosisToMarkdown(diagnosis, faultSnapshot, observations);
     const ok = await copyTextToClipboard(md);
     if (ok) {
       setCopiedReport(true);
@@ -160,69 +153,9 @@ export function DiagnosisCard({
 
   return (
     <div className="space-y-4">
-      {/* 历史轮次折叠区 */}
-      {prevRounds.length > 0 && (
-        <div className="space-y-2">
-          {prevRounds.map((round, idx) => {
-            const expanded = Boolean(expandedPrevRounds[idx]);
-            return (
-              <div
-                key={round.roundNumber}
-                className="studio-card overflow-hidden rounded-2xl"
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedPrevRounds((prev) => ({
-                      ...prev,
-                      [idx]: !prev[idx],
-                    }))
-                  }
-                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-600 transition hover:bg-slate-50/80"
-                >
-                  <span className="truncate">
-                    历史第 {round.roundNumber} 轮：{round.diagnosis.summary}（已完成{" "}
-                    {round.checkedStepIds.length}/{round.diagnosis.steps.length} 步）
-                  </span>
-                  {expanded ? (
-                    <ChevronUp className="h-4 w-4 shrink-0" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0" />
-                  )}
-                </button>
-                {expanded && (
-                  <div className="space-y-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3 text-xs text-slate-600">
-                    {round.userFeedback && (
-                      <p className="rounded-xl bg-white px-3 py-2 text-slate-700">
-                        <span className="font-semibold">当时输入：</span>
-                        {round.userFeedback}
-                      </p>
-                    )}
-                    <ul className="list-disc space-y-1 pl-4">
-                      {round.diagnosis.steps.map((s) => (
-                        <li
-                          key={s.id}
-                          className={
-                            round.checkedStepIds.includes(s.id)
-                              ? "text-emerald-700 line-through"
-                              : ""
-                          }
-                        >
-                          {s.title}（{s.toolNeeded}）
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       {/* 最新一轮主诊断卡片 */}
       <section className="studio-card rounded-2xl p-4 sm:rounded-3xl sm:p-7">
-        <div className="mb-4 flex flex-col gap-3 sm:mb-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="mb-3">
           <div className="min-w-0 flex-1">
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
@@ -255,169 +188,79 @@ export function DiagnosisCard({
             </h2>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
-            <button
-              type="button"
-              onClick={() => void handleCopyReport()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
-            >
-              {copiedReport ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">已复制报告</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>复制报告</span>
-                </>
-              )}
-            </button>
 
-            <button
-              type="button"
-              onClick={onOpenSaveModal}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-100"
-            >
-              <BookmarkPlus className="h-3.5 w-3.5" />
-              <span>存进经验本</span>
-            </button>
-          </div>
         </div>
 
         {/* ⚡ 安全提醒 */}
-        <div className="mb-5 rounded-2xl border border-amber-200/90 border-l-4 border-l-amber-500 bg-gradient-to-r from-amber-50/90 to-orange-50/40 p-3.5 sm:mb-6 sm:p-4">
+        <div className="mb-3 rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50 px-3 py-2.5">
           <div className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-amber-950">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
-            <span>安全提醒（动手前先看！）</span>
+            <span>动手前的安全提醒</span>
           </div>
-          <ul className="space-y-1 text-xs leading-relaxed text-amber-950/90 sm:text-sm">
+          <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-amber-950 sm:text-sm">
             {diagnosis.safetyAlerts.map((alert, idx) => (
-              <li key={idx}>• {alert}</li>
+              <li key={idx}>{alert}</li>
             ))}
           </ul>
         </div>
 
-        {/* 🔍 最可能原因排序 */}
-        <div className="mb-6">
-          <div className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <Search className="h-4 w-4 text-blue-600" />
-            <span>最可能的故障原因（按概率排序）</span>
-          </div>
-          <div className="grid gap-2.5">
+        <DiagnosisSteps
+          key={latestRound.roundNumber}
+          steps={diagnosis.steps}
+          observations={observations}
+          onObserve={(stepId, outcome) => onObserveStep(latestIndex, stepId, outcome)}
+        />
+
+        <details className="my-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700">
+          <summary className="cursor-pointer">
+            <Search className="mr-1 inline h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+            <strong>可能原因（待验证）：</strong>{diagnosis.probableCauses[0]?.title}
+          </summary>
+          <ul className="mt-3 space-y-3">
             {diagnosis.probableCauses.map((cause, idx) => (
-              <div
-                key={`${cause.title}-${idx}`}
-                className="rounded-2xl border border-slate-200/85 bg-slate-50/60 p-3.5 transition hover:bg-slate-50 sm:p-4"
-              >
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 sm:mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-900 font-mono text-[11px] font-bold text-white">
-                      {idx + 1}
-                    </span>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {cause.title}
-                    </h3>
-                  </div>
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${likelihoodBadgeClass(cause.likelihood)}`}
-                  >
-                    概率：{cause.likelihood}
-                  </span>
-                </div>
-                <p className="pl-0 text-xs leading-relaxed text-slate-600 sm:pl-7 sm:text-sm">
-                  {cause.reason}
-                </p>
-              </div>
+              <li key={`${cause.title}-${idx}`} className="border-t border-slate-200 pt-2">
+                <p className="font-semibold">{cause.title} <span className={`ml-1 rounded-full border px-2 py-0.5 text-xs ${likelihoodBadgeClass(cause.likelihood)}`}>疑似程度：{cause.likelihood}</span></p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{cause.reason}</p>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </details>
 
-        {/* ✅ 逐步排查清单 */}
-        <div className="mb-6">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              逐步排查清单（做完一步勾一步）
-            </h3>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700">
-              已完成 {completedCount}/{diagnosis.steps.length} 步
-            </span>
-          </div>
-          <div className="mb-3.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyReport()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+          >
+            {copiedReport ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="text-emerald-700">已复制报告</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>复制报告</span>
+              </>
+            )}
+          </button>
 
-          <div className="space-y-2.5 sm:space-y-3">
-            {diagnosis.steps.map((step, idx) => {
-              const checked = checkedStepIds.includes(step.id);
-              return (
-                <div
-                  key={step.id}
-                  className={`rounded-2xl border p-3.5 transition sm:p-4 ${
-                    checked
-                      ? "border-emerald-200 bg-emerald-50/45"
-                      : "border-slate-200/90 bg-white hover:border-blue-200 hover:shadow-2xs"
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5 sm:gap-3">
-                    <button
-                      type="button"
-                      aria-label={`标记步骤 ${idx + 1} 为${checked ? "未完成" : "已完成"}`}
-                      onClick={() => onToggleStep(latestIndex, step.id)}
-                      className="mt-0.5 shrink-0 text-slate-300 transition hover:text-emerald-600"
-                    >
-                      {checked ? (
-                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                      ) : (
-                        <Circle className="h-5 w-5" />
-                      )}
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`text-sm font-bold ${
-                            checked
-                              ? "text-emerald-900 line-through"
-                              : "text-slate-900"
-                          }`}
-                        >
-                          步骤 {idx + 1}：{step.title}
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
-                          <Wrench className="h-3 w-3 text-slate-500" />
-                          {step.toolNeeded}
-                        </span>
-                      </div>
-                      <p className="mb-3 text-xs leading-relaxed text-slate-700 sm:text-sm">
-                        {step.instruction}
-                      </p>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-950">
-                          <span className="font-bold text-emerald-800">正常参考：</span>
-                          {step.expectedNormal}
-                        </div>
-                        <div className="rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-2 text-xs text-rose-950">
-                          <span className="font-bold text-rose-800">异常说明：</span>
-                          {step.ifAbnormal}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={onOpenSaveModal}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-100"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            <span>存进经验本</span>
+          </button>
         </div>
 
         {/* 💬 汇报测量结果，继续下一步 */}
-        <div className="overflow-hidden rounded-2xl border border-blue-200/80 bg-blue-50/35">
+        <div className="mt-4 overflow-hidden rounded-2xl border border-blue-200/80 bg-blue-50/35">
           <div className="px-3.5 pt-3.5 pb-2 sm:px-4 sm:pt-4">
             <div className="mb-1 flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <MessageSquarePlus className="h-4 w-4 text-blue-600" />
-              <span>汇报测量结果，让 AI 给你下一步</span>
+              <span>补充实测现象，继续排查</span>
             </div>
             <p className="mb-2.5 text-xs text-slate-600">
               {diagnosis.nextPromptHint}
@@ -429,7 +272,7 @@ export function DiagnosisCard({
               maxLength={MAX_DESCRIPTION_LENGTH}
               value={followUpText}
               onChange={(e) => setFollowUpText(e.target.value)}
-              placeholder="例如：断电测了 3.3V-GND 没短路，但上电测稳压输出只有 1.2V，芯片还是很烫……"
+              placeholder="写下你实际看到的现象或读数；没测到可以说不知道。"
               className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none sm:text-sm"
             />
 
@@ -539,6 +382,65 @@ export function DiagnosisCard({
           </div>
         </div>
       </section>
+
+      {/* 历史轮次折叠区 */}
+      {prevRounds.length > 0 && (
+        <div className="space-y-2">
+          {prevRounds.map((round, idx) => {
+            const expanded = Boolean(expandedPrevRounds[idx]);
+            const { recorded, stepStates } = getStepProgress(round.diagnosis.steps, round.observations);
+            return (
+              <div
+                key={round.roundNumber}
+                className="studio-card overflow-hidden rounded-2xl"
+              >
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() =>
+                    setExpandedPrevRounds((prev) => ({
+                      ...prev,
+                      [idx]: !prev[idx],
+                    }))
+                  }
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-600 transition hover:bg-slate-50/80"
+                >
+                  <span className="truncate">
+                    历史第 {round.roundNumber} 轮：{round.diagnosis.summary}（已记录{" "}
+                    {recorded}/{round.diagnosis.steps.length} 步）
+                  </span>
+                  {expanded ? (
+                    <ChevronUp className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+                {expanded && (
+                  <div className="space-y-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3 text-xs text-slate-600">
+                    {round.userFeedback && (
+                      <p className="rounded-xl bg-white px-3 py-2 text-slate-700">
+                        <span className="font-semibold">当时输入：</span>
+                        {round.userFeedback}
+                      </p>
+                    )}
+                    <ul className="list-disc space-y-1 pl-4">
+                      {round.diagnosis.steps.map((step, index) => {
+                        const outcome = stepStates[index];
+                        return (
+                          <li key={step.id}>
+                            {step.title}（{step.toolNeeded}）
+                            {outcome && <span className="ml-1 font-semibold">· {observationLabels[outcome]}</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <ImageSourceSheet
         open={imageSheetOpen}

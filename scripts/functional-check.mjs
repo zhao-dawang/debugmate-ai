@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -48,7 +48,7 @@ async function tab() {
   };
   await cmd("Page.enable");
   if (mobile) {
-    await cmd("Emulation.setDeviceMetricsOverride", { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await cmd("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   }
   // All non-demo diagnosis requests are controlled locally, never passed to any model.
@@ -165,8 +165,8 @@ const tests = {
     await t.click("收起", "main");
     await t.click("串口接上收不到数据", "main", false);
     await t.see("主板供电正常但串口无输出数据排查");
-    assert.equal(await t.ev('document.querySelectorAll("button[aria-label^=标记步骤]").length'), 1);
-    assert.match(await t.ev('document.querySelector("button[aria-label^=标记步骤]").parentElement.innerText'), /目视\/无需工具/);
+    assert.equal(await t.ev("document.querySelectorAll(" + q('ol[aria-label="全部排查步骤"] li') + ").length"), 1);
+    assert.match(await t.ev("document.querySelector('#guided-step-heading').parentElement.innerText"), /目视\/无需工具/);
     await t.see("不显示需要USB转TTL模块、万用表的步骤");
     assert(!(await t.body()).includes("测量串口 TX 空闲电平与电平标准"));
 
@@ -180,7 +180,7 @@ const tests = {
     await t.fill('textarea[aria-label="新的排查结果"]', "已断电，只核对了接线外观，未使用仪表。");
     await t.click("继续下一步排查");
     await t.see("第 2 轮诊断");
-    if (mobile) assert.equal(await t.ev("innerWidth===320 && document.documentElement.scrollWidth<=320"), true);
+    if (mobile) assert.equal(await t.ev("innerWidth===390 && document.documentElement.scrollWidth<=390"), true);
 
     await t.click("存进经验本");
     await until(() => t.ev("document.activeElement?.id==='log-title'"), "native dialog title focus");
@@ -189,6 +189,74 @@ const tests = {
     await t.cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await t.cmd("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await until(() => t.ev("!document.querySelector('dialog') && document.activeElement?.innerText==='存进经验本'"), "Escape restored focus");
+  },
+  async guided() {
+    const t = await tab();
+    if (!pages) await t.click("离线演示", "header");
+    if ((await t.body()).includes("仅目视")) {
+      await t.click("仅目视", "main");
+      await t.click("万用表", "main");
+      await t.click("收起", "main");
+    }
+    await diagnose(t);
+    const guide = 'section[aria-labelledby="guided-step-heading"]';
+    const title = () => t.ev("document.querySelector('#guided-step-heading')?.innerText");
+    const panel = () => t.ev("document.querySelector('#guided-step-heading')?.parentElement.innerText");
+    await until(async () => (await title())?.includes("断电测电源对地是否短路"), "first executable step");
+    assert.match(await panel(), /工具：万用表/);
+    assert.match(await panel(), /正常参考/);
+    assert.match(await panel(), /如果异常/);
+    const viewport = await until(() => t.ev(`(() => {
+      const heading=document.querySelector('#guided-step-heading');
+      if(!heading) return null;
+      const card=heading.parentElement;
+      const normal=[...card.querySelectorAll('strong')].find(p=>p.innerText==='正常参考');
+      const tools=[...card.querySelectorAll('span')].find(p=>p.innerText.startsWith('工具：'));
+      const safety=[...document.querySelectorAll('span')].find(p=>p.innerText==='动手前的安全提醒')?.nextElementSibling
+        || [...document.querySelectorAll('span')].find(p=>p.innerText==='动手前的安全提醒')?.parentElement?.nextElementSibling;
+      if(!normal||!tools||!safety) return null;
+      const bounds=[safety,heading,tools,normal.parentElement].map(x=>[Math.round(x.getBoundingClientRect().top),Math.round(x.getBoundingClientRect().bottom)]);
+      return bounds.every(([a,b])=>a>=0&&b<=innerHeight) ? {width:innerWidth,height:innerHeight,bounds} : null;
+    })()`), "safety, action, tool and expected result in first viewport");
+    console.log("Guided first viewport", JSON.stringify(viewport));
+    if (process.env.DEBUGMATE_PROOF_DIR) {
+      const screenshot = await t.cmd("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(process.env.DEBUGMATE_PROOF_DIR, (pages ? "Pages-" : "Full-") + (mobile ? "390" : "desktop") + ".png"), Buffer.from(screenshot.data, "base64"));
+    }
+
+    await t.click("符合正常参考", guide);
+    await until(async () => (await title())?.includes("核对稳压芯片"), "advanced to step 2");
+    await t.click("发现异常", guide);
+    await t.see("先处理异常 · 第 2 步");
+    await t.see("先按这条处理");
+    await t.click("确认无短路后短时上电", 'ol[aria-label="全部排查步骤"]', false);
+    await t.see("后续步骤只可查看");
+    assert(!(await panel()).includes("拿不准"), "later preview shouldn't expose outcome controls");
+    await t.click("回到异常步骤", guide);
+    await t.see("你的记录：发现异常");
+
+    await t.click("存进经验本");
+    await t.fill("#log-title", "排查记录验证");
+    await t.click("确认保存", '[role="dialog"]');
+    await t.see("已保存到");
+    await t.click("经验本", "header", false);
+    await t.click("排查记录验证", "article", false);
+    await t.see("记录：发现异常");
+    await t.see("记录：符合正常参考");
+    await t.click("工作台", "header", false);
+    await t.see("你的记录：发现异常");
+
+    await t.click("重新检查", guide);
+    await t.see("已记录 1/3 步");
+    await t.click("符合正常参考", guide);
+    await until(async () => (await title())?.includes("确认无短路后短时上电"), "advanced after correcting observation");
+    await t.click("符合正常参考", guide);
+    await t.see("本轮可做的检查已记录");
+    await t.fill('textarea[aria-label="新的排查结果"]', "只记录了检查状态，暂无可提供的量化数据。");
+    await t.click("继续下一步排查");
+    await t.see("第 2 轮诊断");
+    await t.click("历史第 1 轮", "main", false);
+    await t.see("符合正常参考");
   }
 };
 try {

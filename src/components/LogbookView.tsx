@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { exportEntryToMarkdown, filterLogbookEntries } from "@/lib/logbook";
+import { observationLabels } from "@/lib/diagnosis-progress";
 import type { LogbookEntry } from "@/lib/schemas";
 
 interface LogbookViewProps {
@@ -163,12 +164,15 @@ export function LogbookView({
                     <div>
                       <span className="font-bold text-slate-900">排查步骤：</span>
                       <ol className="mt-1 list-decimal space-y-1.5 pl-5">
-                        {entry.diagnosis.steps.map((s) => (
-                          <li key={s.id}>
-                            <span className="font-semibold">{s.title}</span>（
-                            {s.toolNeeded}）— {s.instruction}
-                          </li>
-                        ))}
+                          {entry.diagnosis.steps.map((step) => {
+                            const result = entry.observations?.find(({ stepId }) => stepId === step.id);
+                            return (
+                              <li key={step.id}>
+                                <span className="font-semibold">{step.title}</span>（{step.toolNeeded}）— {step.instruction}
+                                {result && <span className="ml-1 font-semibold">记录：{observationLabels[result.outcome]}</span>}
+                              </li>
+                            );
+                          })}
                       </ol>
                     </div>
 

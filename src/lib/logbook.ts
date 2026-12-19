@@ -1,8 +1,10 @@
 import { DEFAULT_TOOLS } from "./presets";
+import { describeStepObservations } from "./diagnosis-progress";
 import {
   LogbookEntrySchema,
   type DiagnoseResponse,
   type LogbookEntry,
+  type StepObservation,
 } from "./schemas";
 
 export const LOGBOOK_STORAGE_KEY = "debugmate_logbook_v1";
@@ -90,6 +92,7 @@ export function saveLogbookEntry(
       selectedTags: entry.faultInput.selectedTags,
     },
     diagnosis: entry.diagnosis,
+    observations: entry.observations,
     resolutionNote: safeNote,
     hadImages: Boolean(entry.hadImages),
   };
@@ -153,9 +156,15 @@ export function filterLogbookEntries(
   });
 }
 
+function recordedResults(diagnosis: DiagnoseResponse, observations: StepObservation[]): string[] {
+  const recorded = describeStepObservations(diagnosis.steps, observations);
+  return recorded.length ? ["", "## 已记录的检查结果", ...recorded.map((entry) => `- ${entry}`)] : [];
+}
+
 export function exportDiagnosisToMarkdown(
   diagnosis: DiagnoseResponse,
   faultInput?: { description?: string; selectedTags?: string[] },
+  observations: StepObservation[] = [],
 ): string {
   const lines: string[] = [
     `# ${diagnosis.summary}`,
@@ -180,6 +189,7 @@ export function exportDiagnosisToMarkdown(
       (s, i) =>
         `${i + 1}. **${s.title}**（工具：${s.toolNeeded}）\n   - 操作：${s.instruction}\n   - 正常参考：${s.expectedNormal}\n   - 异常指向：${s.ifAbnormal}`,
     ),
+    ...recordedResults(diagnosis, observations),
   ];
 
   return lines
@@ -215,6 +225,7 @@ export function exportEntryToMarkdown(entry: LogbookEntry): string {
       (s, i) =>
         `${i + 1}. **${s.title}**（工具：${s.toolNeeded}）\n   - 操作：${s.instruction}\n   - 正常参考：${s.expectedNormal}\n   - 异常指向：${s.ifAbnormal}`,
     ),
+    ...recordedResults(entry.diagnosis, entry.observations ?? []),
     "",
     "## 🛠️ 实际解决备注",
     entry.resolutionNote.trim() || "（暂未填写最终解决备注）",
