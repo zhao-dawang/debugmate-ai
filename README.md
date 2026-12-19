@@ -33,7 +33,7 @@ license: Apache License 2.0
 
 - Next.js 15 (App Router) / React 19 / TypeScript / Tailwind CSS v4
 - `openai` SDK（兼容 DeepSeek、智谱、阿里云百炼）+ `zod` 响应校验与失败自动重试
-- Vitest（44 项单元测试与接口集成测试）
+- Vitest 单元测试与接口集成测试，另附本机浏览器交互回归
 - Docker 单容器部署 + GitHub Actions 自动测试与同步
 
 ## 本地运行
@@ -52,10 +52,14 @@ pnpm dev
 常用命令：
 
 ```bash
-pnpm test       # 运行 44 项测试
+pnpm test       # 运行单元测试与接口集成测试
 pnpm typecheck  # TypeScript 类型检查
 pnpm build      # 生产构建
 ```
+
+浏览器交互回归（Node 22+、本机 Chrome/Chromium）：先运行完整版 `pnpm dev`，再在另一个终端执行 `node scripts/functional-check.mjs 3000`（端口可改；必要时用 `CHROME_BIN` 指定浏览器）。脚本使用临时浏览器，离线案例请求指向本机，在线诊断的中断和 503 使用模拟响应，不需要模型密钥。覆盖取消、服务报错，以及经验本保存失败后重试、备注持久化和跨标签同步。
+
+静态版可用本机服务器将 `out/` 挂载到 `/debugmate-ai/`，运行 `node scripts/functional-check.mjs 3000 --pages`；只测试本机演示与经验本，不访问在线工作室。
 
 ## 切换模型平台
 

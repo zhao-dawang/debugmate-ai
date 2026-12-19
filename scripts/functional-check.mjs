@@ -1,0 +1,175 @@
+// Offline browser regression: run the full Next app locally, then node scripts/functional-check.mjs <port>.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+const port = Number(process.argv[2] || 3000);
+assert(Number.isInteger(port) && port > 0 && port <= 65535);
+const origin = "http://127.0.0.1:" + port;
+const pages = process.argv.includes("--pages");
+const executable = [process.env.CHROME_BIN, join(process.env.PROGRAMFILES || "", "Google/Chrome/Application/chrome.exe"), "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => p && existsSync(p));
+assert(executable, "Set CHROME_BIN to a local Chromium executable.");
+const profile = await mkdtemp(join(tmpdir(), "debugmate-functional-"));
+let socket, proc;
+const pending = new Map();
+let serial = 0;
+async function until(test, why, timeout = 15000) {
+  const end = Date.now() + timeout;
+  do {
+    const result = await test();
+    if (result)
+      return result;
+    await wait(100);
+  } while (Date.now() < end);
+  throw new Error("Not observed: " + why);
+}
+function send(method, params = {}, sessionId) {
+  const id = ++serial;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 15000);
+    pending.set(id, m => { clearTimeout(timer); m.error ? reject(new Error(m.error.message)) : resolve(m.result); });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+}
+const q = JSON.stringify, key = "debugmate_logbook_v1";
+async function tab() {
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const cmd = (m, p) => send(m, p, sessionId);
+  const ev = async (expression) => {
+    const r = await cmd("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails)
+      throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  await cmd("Page.enable");
+  // All non-demo diagnosis requests are controlled locally, never passed to any model.
+  await cmd("Page.addScriptToEvaluateOnNewDocument", { source: "(" + function () {
+      window.fixtureReady = true;
+      const original = window.fetch.bind(window);
+      window.fetch = (url, opt) => {
+        if (new URL(url instanceof Request ? url.url : url, location.href).pathname !== "/api/diagnose")
+          return original(url, opt);
+        if (JSON.parse(opt.body).demoMode)
+          return original(url, opt);
+        if (window.fixture === "hang")
+          return new Promise((_, reject) => opt.signal.addEventListener("abort", () => { window.wasAborted = true; reject(new DOMException("Cancelled", "AbortError")); }, { once: true }));
+        if (window.fixture === "unavailable")
+          return Promise.resolve(Response.json({ error: "测试：诊断服务暂不可用" }, { status: 503 }));
+        const event = window.fixture === "error" ? 'event: error\ndata: {"error":"测试：生成中断"}\n\n' : 'event: status\ndata: {"stage":"generating","label":"测试中"}\n\n';
+        return Promise.resolve(new Response(event, { headers: { "Content-Type": "text/event-stream" } }));
+      };
+    }.toString() + ")()" });
+  await cmd("Page.navigate", { url: origin + (pages ? "/debugmate-ai/" : "/") });
+  const ready = () => until(() => ev("document.querySelector('#fault-description') && [...document.querySelectorAll('header button')].some(b=>Object.keys(b).some(k=>k.startsWith('__reactProps$')))"), "hydrated home", 60000);
+  await ready();
+  assert.equal(await ev("window.fixtureReady"), true, "local fixtures must be active before starting diagnosis");
+  const body = () => ev("document.body.innerText");
+  const see = (s) => until(async () => (await body()).includes(s), s);
+  const click = (s, scope = "body", exact = true) => until(() => ev("(()=>{const b=[...document.querySelectorAll(" + q(scope + " button") + ")].find(b=>b.getClientRects().length && !b.disabled && (" + (exact ? "b.innerText.trim()===" : "b.innerText.includes(") + q(s) + (exact ? "" : ")") + "));if(b){b.click();return true}return false})()"), "click " + s);
+  const fill = async (sel, v) => { await until(() => ev("(()=>{const el=document.querySelector(" + q(sel) + ");if(!el)return false;Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el," + q(v) + ");el.dispatchEvent(new Event('input',{bubbles:true}));return true})()"), "fill " + sel); };
+  return { ev, cmd, see, click, fill, ready, body, targetId };
+}
+const prompt = "5V 电源板上电后指示灯不亮，稳压芯片发烫，手头有万用表。";
+async function diagnose(t) { await t.fill("#fault-description", prompt); await t.click(pages ? "查看演示清单" : "开始诊断"); }
+async function saveDemo(t) {
+  if (!pages)
+    await t.click("离线演示", "header");
+  await diagnose(t);
+  await t.click("存进经验本");
+  await t.fill("#log-title", "回归记录");
+  await t.fill("#log-note", "待验证备注");
+  await t.ev("window.origWrite=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===" + q(key) + ")throw new DOMException('test','QuotaExceededError');return window.origWrite.call(this,k,v)}");
+  await t.click("确认保存", '[role="dialog"]');
+  await t.see("经验本操作失败");
+  assert.equal(await t.ev("document.querySelector('#log-note').value"), "待验证备注");
+  assert.equal(await t.ev("localStorage.getItem(" + q(key) + ")"), null);
+  await t.ev("Storage.prototype.setItem=window.origWrite");
+  await t.click("确认保存", '[role="dialog"]');
+  await t.see("已保存到");
+}
+const tests = {
+  async stream() {
+    const t = await tab();
+    await diagnose(t);
+    try {
+      await t.see("诊断连接已中断");
+    }
+    catch (e) {
+      throw new Error(e.message + "; workspace: " + (await t.body()).slice(0, 1100));
+    }
+    await t.ev("window.fixture='error'");
+    await diagnose(t);
+    await t.see("测试：生成中断");
+    await t.ev("window.fixture='unavailable'");
+    await diagnose(t);
+    await t.see("测试：诊断服务暂不可用");
+    await t.ev("window.fixture='hang'");
+    await diagnose(t);
+    await t.click("新建排查");
+    await until(() => t.ev("window.wasAborted===true"), "request cancelled");
+    assert(!(await t.body()).includes("本次诊断未能完成"));
+  },
+  async logbook() {
+    const t = await tab();
+    await saveDemo(t);
+    await t.click("我的经验本", "header", false);
+    await t.see("我的调试经验本（1）");
+    await t.click("回归记录", "article", false);
+    await t.click("编辑解决备注");
+    await t.fill("article textarea", "实测备注");
+    await t.click("保存备注");
+    await t.see("实测备注");
+    await t.cmd("Page.reload");
+    await t.ready();
+    await t.click("我的经验本", "header", false);
+    await t.see("实测备注");
+    const other = await tab();
+    await other.click("我的经验本", "header", false);
+    await other.see("我的调试经验本（1）");
+    await t.click("回归记录", "article", false);
+    await t.click("删除", "article");
+    await t.click("确认删除", "article");
+    await t.see("我的调试经验本（0）");
+    await other.see("我的调试经验本（0）");
+  }
+};
+try {
+  proc = spawn(executable, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--no-default-browser-check", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--window-size=1280,840", "about:blank"], { stdio: "ignore", windowsHide: true });
+  const dev = await until(() => readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => null), "test Chrome");
+  const [debugPort, path] = dev.trim().split(/\r?\n/);
+  socket = new WebSocket("ws://127.0.0.1:" + debugPort + path);
+  await new Promise((res, rej) => { socket.onopen = res; socket.onerror = rej; });
+  socket.onmessage = e => { const m = JSON.parse(e.data), p = pending.get(m.id); if (p) {
+    pending.delete(m.id);
+    p(m);
+  } };
+  let failed = 0;
+  for (const [name, fn] of Object.entries(tests)) {
+    if (pages && name === "stream")
+      continue;
+    try {
+      await fn();
+      console.log("PASS", name);
+    }
+    catch (e) {
+      console.error("FAIL", name, e.message);
+      failed++;
+    }
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+finally {
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ id: ++serial, method: "Browser.close" }));
+    socket.close();
+  }
+  if (proc && proc.exitCode === null)
+    await Promise.race([new Promise(r => proc.once("exit", r)), wait(5000)]);
+  if (proc && proc.exitCode === null)
+    proc.kill();
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+}

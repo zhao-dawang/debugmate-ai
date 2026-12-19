@@ -30,6 +30,7 @@ import {
 import type { HardwareGuide } from "@/lib/knowledge";
 import {
   deleteLogbookEntry,
+  LOGBOOK_STORAGE_KEY,
   loadLogbook,
   loadSavedTools,
   saveLogbookEntry,
@@ -98,7 +99,14 @@ export default function DebugMateWebsitePage() {
   useEffect(() => {
     setTools(loadSavedTools());
     setLogbook(loadLogbook());
+    const syncLogbook = (event: StorageEvent) => {
+      if (event.key === LOGBOOK_STORAGE_KEY || event.key === null) {
+        setLogbook(loadLogbook());
+      }
+    };
+    window.addEventListener("storage", syncLogbook);
     return () => {
+      window.removeEventListener("storage", syncLogbook);
       abortControllerRef.current?.abort();
     };
   }, []);
@@ -264,6 +272,7 @@ export default function DebugMateWebsitePage() {
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
     let finalSuccess = false;
+    let reportedError = false;
 
     const handleBlock = (block: string) => {
       if (requestId !== activeRequestIdRef.current) return;
@@ -331,6 +340,7 @@ export default function DebugMateWebsitePage() {
         finalSuccess = true;
         applySuccessResult(parsed as unknown as ApiSuccess, payload);
       } else if (eventName === "error") {
+        reportedError = true;
         setErrorMsg(
           String(parsed.error ?? "流式诊断过程中出错，请重试或切换离线演示。"),
         );
@@ -362,6 +372,9 @@ export default function DebugMateWebsitePage() {
       handleBlock(buffer);
     }
 
+    if (!finalSuccess && !reportedError && requestId === activeRequestIdRef.current) {
+      setErrorMsg("诊断连接已中断，未收到完整结果。请重试，或切换离线演示。");
+    }
     return finalSuccess;
   }
 
