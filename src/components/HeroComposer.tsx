@@ -158,7 +158,7 @@ export function HeroComposer({
     <div className="mx-auto w-full max-w-3xl">
       {!compact && !hideHeading && (
         <div className="mb-5 text-center sm:mb-7">
-          <h1 className="text-[clamp(21px,7vw,26px)] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
+          <h1 className="lab-title text-[clamp(21px,7vw,26px)] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
             硬件排错，
             <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
               不再盲目试错
@@ -459,7 +459,7 @@ export function HeroComposer({
             type="button"
             disabled={!canSubmit}
             onClick={onSubmit}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 sm:w-auto sm:py-2"
+            className="diagnose-action inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 sm:w-auto sm:py-2"
           >
             {loading ? (
               <>

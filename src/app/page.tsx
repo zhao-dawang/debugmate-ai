@@ -9,6 +9,7 @@ import {
   Plus,
   Wrench,
 } from "lucide-react";
+import { CircuitBackdrop } from "@/components/CircuitBackdrop";
 import { ClarifyCard } from "@/components/ClarifyCard";
 import { DiagnosisCard, type DiagnosisRound } from "@/components/DiagnosisCard";
 import {
@@ -652,7 +653,8 @@ export default function DebugMateWebsitePage() {
       <main className="flex-1">
         {/* 视图 1：现代大气官网首页 */}
         {activeSection === "home" && (
-          <div className="px-3.5 pt-7 sm:px-6 sm:pt-16">
+          <div className="lab-home px-3.5 pt-7 sm:px-6 sm:pt-16">
+            <CircuitBackdrop />
             <HeroComposer
               description={description}
               onDescriptionChange={setDescription}
