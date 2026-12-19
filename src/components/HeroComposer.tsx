@@ -199,6 +199,9 @@ export function HeroComposer({
         )}
 
         <div className="px-4 pt-3.5 pb-2 sm:px-6 sm:pt-5">
+          <label htmlFor="fault-description" className="mb-1.5 block text-xs font-bold text-slate-600">
+            故障描述
+          </label>
           <textarea
             id="fault-description"
             rows={compact ? 3 : 4}
@@ -269,7 +272,7 @@ export function HeroComposer({
           <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 sm:px-6">
             <div className="mb-2 flex items-center justify-between text-xs">
               <span className="font-bold text-slate-700">
-                选择你手头现有的工具（自动记住，AI 绝不推荐你没有的仪器）
+                勾选手头有的工具（自动记住）；演示会跳过缺少仪器的步骤
               </span>
               <button
                 type="button"

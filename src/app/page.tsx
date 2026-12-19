@@ -58,6 +58,13 @@ interface SessionSnapshot {
   hadImages: boolean;
 }
 
+function sectionFromHash(hash: string): SiteSection {
+  if (hash === "#workbench") return "workbench";
+  if (hash === "#knowledge") return "knowledge";
+  if (hash === "#logbook") return "logbook";
+  return "home";
+}
+
 export default function DebugMateWebsitePage() {
   const [activeSection, setActiveSection] = useState<SiteSection>("home");
   const [demoMode, setDemoMode] = useState(isPages);
@@ -99,23 +106,33 @@ export default function DebugMateWebsitePage() {
   useEffect(() => {
     setTools(loadSavedTools());
     setLogbook(loadLogbook());
+    const syncSection = () => {
+      setActiveSection(sectionFromHash(window.location.hash));
+      setSaveModalOpen(false);
+    };
     const syncLogbook = (event: StorageEvent) => {
       if (event.key === LOGBOOK_STORAGE_KEY || event.key === null) {
         setLogbook(loadLogbook());
       }
     };
     window.addEventListener("storage", syncLogbook);
+    window.addEventListener("popstate", syncSection);
+    syncSection();
     return () => {
       window.removeEventListener("storage", syncLogbook);
+      window.removeEventListener("popstate", syncSection);
       abortControllerRef.current?.abort();
     };
   }, []);
 
   function navigateTo(section: SiteSection) {
     setActiveSection(section);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    const url = new URL(window.location.href);
+    url.hash = section === "home" ? "" : section;
+    if (url.hash !== window.location.hash) {
+      window.history.pushState(null, "", url);
     }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function showToast(message: string, isError = false) {
@@ -573,20 +590,26 @@ export default function DebugMateWebsitePage() {
     });
   }
 
-  function applyLogbookChange(change: () => LogbookEntry[], successMessage: string) {
+  function applyLogbookChange(
+    change: () => LogbookEntry[],
+    successMessage: string,
+    { showFailureToast = true } = {},
+  ) {
     try {
       setLogbook(change());
       showToast(successMessage);
       return true;
     } catch {
-      showToast("经验本操作失败，请检查浏览器的本地存储权限或可用空间后重试。", true);
+      if (showFailureToast) {
+        showToast("经验本操作失败，请检查浏览器的本地存储权限或可用空间后重试。", true);
+      }
       return false;
     }
   }
 
   function handleConfirmSaveLog(title: string, resolutionNote: string) {
     const latest = rounds[rounds.length - 1];
-    if (!latest) return;
+    if (!latest) return false;
 
     const saved = applyLogbookChange(
       () =>
@@ -601,8 +624,9 @@ export default function DebugMateWebsitePage() {
           hadImages: sessionSnapshot.hadImages || images.length > 0,
         }),
       "已保存到「我的经验本」！",
+      { showFailureToast: false },
     );
-    if (saved) setSaveModalOpen(false);
+    return saved;
   }
 
   const latestRound = rounds[rounds.length - 1];

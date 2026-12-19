@@ -59,7 +59,7 @@ pnpm build      # 生产构建
 
 浏览器交互回归（Node 22+、本机 Chrome/Chromium）：先运行完整版 `pnpm dev`，再在另一个终端执行 `node scripts/functional-check.mjs 3000`（端口可改；必要时用 `CHROME_BIN` 指定浏览器）。脚本使用临时浏览器，离线案例请求指向本机，在线诊断的中断和 503 使用模拟响应，不需要模型密钥。覆盖取消、服务报错，以及经验本保存失败后重试、备注持久化和跨标签同步。
 
-静态版可用本机服务器将 `out/` 挂载到 `/debugmate-ai/`，运行 `node scripts/functional-check.mjs 3000 --pages`；只测试本机演示与经验本，不访问在线工作室。
+静态版可用本机服务器将 `out/` 挂载到 `/debugmate-ai/`，运行 `node scripts/functional-check.mjs 3000 --pages`；不访问在线工作室。加 `--mobile` 可用 320px 的触屏视口复测。访客回归检查工具缺失提示、附图入口、浏览器返回与刷新恢复、保存弹窗键盘焦点；在线服务错误仍使用模拟响应。
 
 ## 切换模型平台
 

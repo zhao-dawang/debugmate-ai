@@ -173,4 +173,39 @@ describe("presets & Demo Mode", () => {
       }
     }
   });
+
+  it.each([
+    { tools: [], expected: ["s1"], unavailable: ["USB转TTL模块", "万用表"] },
+    { tools: ["万用表"], expected: ["s1", "s3"], unavailable: ["USB转TTL模块"] },
+    { tools: ["USB转TTL模块"], expected: ["s1", "s2"], unavailable: ["万用表"] },
+    { tools: ["USB转TTL模块", "万用表"], expected: ["s1", "s2", "s3"], unavailable: [] },
+  ])("retains exact UART tool requirements for $tools", ({ tools, expected, unavailable }) => {
+    const result = getDemoResponse(DiagnoseRequestSchema.parse({
+      description: "测试：主板供电正常但串口没有输出，手头的工具由选项提供。",
+      tools,
+      demoMode: true,
+    }));
+    if (result.mode !== "diagnose") throw new Error("expected diagnosis");
+    expect(result.steps.map((step) => step.id)).toEqual(expected);
+    for (const step of result.steps) {
+      expect(step.toolNeeded).toBe({ s1: "目视/无需工具", s2: "USB转TTL模块", s3: "万用表" }[step.id]);
+    }
+    for (const tool of unavailable) expect(result.nextPromptHint).toContain(tool);
+    if (unavailable.length) expect(result.nextPromptHint).not.toContain("多少伏");
+  });
+
+  it.each([
+    { description: "5V 练习板的稳压芯片发烫，已断电。", expected: "核对稳压芯片" },
+    { description: "步进电机只抖不转，已断开电源。", expected: "核对细分拨码" },
+    { description: "外设状态一直异常，怀疑线束松动。", expected: "断电目视排查" },
+  ])("offers a real tool-free step in $description", ({ description, expected }) => {
+    const result = getDemoResponse(DiagnoseRequestSchema.parse({ description, tools: [], demoMode: true }));
+    if (result.mode !== "diagnose") throw new Error("expected diagnosis");
+    expect(AiResultSchema.safeParse(result).success).toBe(true);
+    expect(result.steps).toHaveLength(1);
+    const [step] = result.steps;
+    expect(step.title).toContain(expected);
+    expect(step.toolNeeded).toBe("目视/无需工具");
+    expect(step.instruction).not.toMatch(/万用表|测量电压|上电测试/);
+  });
 });

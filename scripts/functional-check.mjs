@@ -10,6 +10,7 @@ const port = Number(process.argv[2] || 3000);
 assert(Number.isInteger(port) && port > 0 && port <= 65535);
 const origin = "http://127.0.0.1:" + port;
 const pages = process.argv.includes("--pages");
+const mobile = process.argv.includes("--mobile");
 const executable = [process.env.CHROME_BIN, join(process.env.PROGRAMFILES || "", "Google/Chrome/Application/chrome.exe"), "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => p && existsSync(p));
 assert(executable, "Set CHROME_BIN to a local Chromium executable.");
 const profile = await mkdtemp(join(tmpdir(), "debugmate-functional-"));
@@ -46,6 +47,10 @@ async function tab() {
     return r.result.value;
   };
   await cmd("Page.enable");
+  if (mobile) {
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    await cmd("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  }
   // All non-demo diagnosis requests are controlled locally, never passed to any model.
   await cmd("Page.addScriptToEvaluateOnNewDocument", { source: "(" + function () {
       window.fixtureReady = true;
@@ -64,12 +69,12 @@ async function tab() {
       };
     }.toString() + ")()" });
   await cmd("Page.navigate", { url: origin + (pages ? "/debugmate-ai/" : "/") });
-  const ready = () => until(() => ev("document.querySelector('#fault-description') && [...document.querySelectorAll('header button')].some(b=>Object.keys(b).some(k=>k.startsWith('__reactProps$')))"), "hydrated home", 60000);
+  const ready = () => until(() => ev("document.readyState==='complete' && [...document.querySelectorAll('header button')].some(b=>Object.keys(b).some(k=>k.startsWith('__reactProps$')))"), "hydrated render", 60000);
   await ready();
   assert.equal(await ev("window.fixtureReady"), true, "local fixtures must be active before starting diagnosis");
   const body = () => ev("document.body.innerText");
   const see = (s) => until(async () => (await body()).includes(s), s);
-  const click = (s, scope = "body", exact = true) => until(() => ev("(()=>{const b=[...document.querySelectorAll(" + q(scope + " button") + ")].find(b=>b.getClientRects().length && !b.disabled && (" + (exact ? "b.innerText.trim()===" : "b.innerText.includes(") + q(s) + (exact ? "" : ")") + "));if(b){b.click();return true}return false})()"), "click " + s);
+  const click = (s, scope = "body", exact = true) => until(() => ev("(()=>{const b=[...document.querySelectorAll(" + q(scope + " button") + ")].find(b=>b.getClientRects().length && !b.disabled && (" + (exact ? "b.innerText.trim()===" : "b.innerText.includes(") + q(s) + (exact ? "" : ")") + "));if(b){b.focus();b.click();return true}return false})()"), "click " + s);
   const fill = async (sel, v) => { await until(() => ev("(()=>{const el=document.querySelector(" + q(sel) + ");if(!el)return false;Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el," + q(v) + ");el.dispatchEvent(new Event('input',{bubbles:true}));return true})()"), "fill " + sel); };
   return { ev, cmd, see, click, fill, ready, body, targetId };
 }
@@ -116,7 +121,7 @@ const tests = {
   async logbook() {
     const t = await tab();
     await saveDemo(t);
-    await t.click("我的经验本", "header", false);
+    await t.click("经验本", 'nav[aria-label="主导航"]', false);
     await t.see("我的调试经验本（1）");
     await t.click("回归记录", "article", false);
     await t.click("编辑解决备注");
@@ -125,16 +130,65 @@ const tests = {
     await t.see("实测备注");
     await t.cmd("Page.reload");
     await t.ready();
-    await t.click("我的经验本", "header", false);
     await t.see("实测备注");
     const other = await tab();
-    await other.click("我的经验本", "header", false);
+    await other.click("经验本", 'nav[aria-label="主导航"]', false);
     await other.see("我的调试经验本（1）");
     await t.click("回归记录", "article", false);
     await t.click("删除", "article");
     await t.click("确认删除", "article");
     await t.see("我的调试经验本（0）");
     await other.see("我的调试经验本（0）");
+  },
+  async visitor() {
+    const t = await tab();
+    const nav = 'nav[aria-label="主导航"]';
+    await t.see("硬件排错，不再盲目试错");
+    assert.equal(await t.ev('document.querySelector("label[for=fault-description]").innerText'), "故障描述");
+    await t.click("百科", nav, false);
+    await t.see("硬件故障百科");
+    assert.equal(await t.ev("location.hash"), "#knowledge");
+    assert.match(await t.ev('document.querySelector("nav [aria-current=page]").innerText'), /百科/);
+    await t.ev("history.back();true");
+    await t.see("硬件排错，不再盲目试错");
+    await t.ev("history.forward();true");
+    await t.see("硬件故障百科");
+    await t.cmd("Page.reload");
+    await t.ready();
+    await t.see("硬件故障百科");
+    await t.click("首页", nav);
+    if (!pages) await t.click("离线演示", "header");
+
+    await t.click("万用表·电烙铁", "main");
+    await t.click("万用表", "main");
+    await t.click("电烙铁", "main");
+    await t.click("收起", "main");
+    await t.click("串口接上收不到数据", "main", false);
+    await t.see("主板供电正常但串口无输出数据排查");
+    assert.equal(await t.ev('document.querySelectorAll("button[aria-label^=标记步骤]").length'), 1);
+    assert.match(await t.ev('document.querySelector("button[aria-label^=标记步骤]").parentElement.innerText'), /目视\/无需工具/);
+    await t.see("不显示需要USB转TTL模块、万用表的步骤");
+    assert(!(await t.body()).includes("测量串口 TX 空闲电平与电平标准"));
+
+    if (pages) {
+      assert.equal(await t.ev('document.querySelectorAll("input[aria-label*=追问照片]").length'), 0);
+      await t.see("前往魔搭识图");
+    } else {
+      assert.equal(await t.ev('document.querySelectorAll("input[aria-label*=追问照片]").length'), 2);
+      await t.see("附新照片 0/2");
+    }
+    await t.fill('textarea[aria-label="新的排查结果"]', "已断电，只核对了接线外观，未使用仪表。");
+    await t.click("继续下一步排查");
+    await t.see("第 2 轮诊断");
+    if (mobile) assert.equal(await t.ev("innerWidth===320 && document.documentElement.scrollWidth<=320"), true);
+
+    await t.click("存进经验本");
+    await until(() => t.ev("document.activeElement?.id==='log-title'"), "native dialog title focus");
+    await t.ev("document.querySelector('nav button').focus();true");
+    assert.equal(await t.ev("document.querySelector('dialog').contains(document.activeElement)"), true);
+    await t.cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await t.cmd("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await until(() => t.ev("!document.querySelector('dialog') && document.activeElement?.innerText==='存进经验本'"), "Escape restored focus");
   }
 };
 try {

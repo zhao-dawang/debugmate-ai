@@ -53,32 +53,6 @@ export const DEMO_CASES: readonly DemoCase[] = [
   },
 ] as const;
 
-function pickAllowedTool(preferred: string, userTools: string[]): string {
-  if (userTools.includes(preferred)) {
-    return preferred;
-  }
-  if (preferred === "USB转TTL模块" && userTools.includes("万用表")) {
-    return "万用表";
-  }
-  if (userTools.includes("万用表") && preferred !== "目视/无需工具") {
-    return "万用表";
-  }
-  return "目视/无需工具";
-}
-
-function adaptStepsToTools(
-  steps: TroubleshootStep[],
-  userTools: string[],
-): TroubleshootStep[] {
-  return steps.map((step) => ({
-    ...step,
-    toolNeeded:
-      step.toolNeeded === "目视/无需工具" || userTools.includes(step.toolNeeded)
-        ? step.toolNeeded
-        : pickAllowedTool(step.toolNeeded, userTools),
-  }));
-}
-
 /**
  * 离线演示模式响应生成器：
  * 不消耗真实 API 额度，完整覆盖“信息太少先反问 → 生成结构化排查清单 → 测量追问收窄范围”闭环。
@@ -86,6 +60,24 @@ function adaptStepsToTools(
 export function getDemoResponse(
   req: DiagnoseRequest,
 ): AiResult & { isDemo: true } {
+  const result = buildDemoResponse(req);
+  if (result.mode !== "diagnose") return result;
+
+  const canRun = ({ toolNeeded }: TroubleshootStep) =>
+    toolNeeded === "目视/无需工具" || req.tools.includes(toolNeeded);
+  const omittedTools = [...new Set(
+    result.steps.filter((step) => !canRun(step)).map((step) => step.toolNeeded),
+  )];
+  if (omittedTools.length === 0) return result;
+
+  return {
+    ...result,
+    steps: result.steps.filter(canRun),
+    nextPromptHint: `先反馈当前清单中能完成的检查。不显示需要${omittedTools.join("、")}的步骤；有这些工具后，在「修改重测」中勾选工具再运行。`,
+  };
+}
+
+function buildDemoResponse(req: DiagnoseRequest): AiResult & { isDemo: true } {
   const text = `${req.description} ${req.selectedTags.join(" ")}`.trim();
   const isFirstTurn =
     req.history.length === 0 && req.clarificationAnswers.length === 0;
@@ -120,29 +112,26 @@ export function getDemoResponse(
 
   // 多轮跟进模式（汇报测量结果后收窄范围）
   if (req.history.length > 0) {
-    const steps: TroubleshootStep[] = adaptStepsToTools(
-      [
-        {
-          id: "f1",
-          title: "按新测得现象隔离可疑支路",
-          instruction:
-            "先断开外接负载或拔掉可疑插针，只保留最小供电回路后再次测量关键节点电压，确认异常是否由后端外设拉低引起。",
-          toolNeeded: "万用表",
-          expectedNormal: "断开外设后，电源轨电压恢复至标称值（±5% 以内）且芯片不再发烫。",
-          ifAbnormal: "空载依然异常，说明故障锁定在主电源芯片或输入保护电路本身。",
-        },
-        {
-          id: "f2",
-          title: "逐点核对芯片引脚与虚焊/连锡",
-          instruction:
-            "断电后对照芯片丝印查阅官方数据手册核对第 1 脚朝向，重点检查刚动过烙铁的引脚根部有无桥接或冷焊。",
-          toolNeeded: "目视/无需工具",
-          expectedNormal: "引脚与焊盘对齐、焊点圆润无桥接，丝印方向与板卡第 1 脚标识一致。",
-          ifAbnormal: "发现连锡或反焊时，先断电用烙铁配助焊剂整理焊点，确认无短路后再通电。",
-        },
-      ],
-      req.tools,
-    );
+    const steps: TroubleshootStep[] = [
+      {
+        id: "f1",
+        title: "按新测得现象隔离可疑支路",
+        instruction:
+          "先断开外接负载或拔掉可疑插针，只保留最小供电回路后再次测量关键节点电压，确认异常是否由后端外设拉低引起。",
+        toolNeeded: "万用表",
+        expectedNormal: "断开外设后，电源轨电压恢复至标称值（±5% 以内）且芯片不再发烫。",
+        ifAbnormal: "空载依然异常，说明故障锁定在主电源芯片或输入保护电路本身。",
+      },
+      {
+        id: "f2",
+        title: "逐点核对芯片引脚与虚焊/连锡",
+        instruction:
+          "断电后对照芯片丝印查阅官方数据手册核对第 1 脚朝向，重点检查刚动过烙铁的引脚根部有无桥接或冷焊。",
+        toolNeeded: "目视/无需工具",
+        expectedNormal: "引脚与焊盘对齐、焊点圆润无桥接，丝印方向与板卡第 1 脚标识一致。",
+        ifAbnormal: "发现连锡或反焊时，保持断电，记下异常位置。请具备返修工具的人处理，确认无短路后再通电。",
+      },
+    ];
 
     return {
       isDemo: true,
@@ -171,38 +160,35 @@ export function getDemoResponse(
 
   // 优先匹配具体子系统（串口/通信、步进电机），避免“板子供电正常但串口不通”被通用“供电”词误判
   if (/串口|UART|TTL|波特率|通信|RS485|乱码|收不到/.test(text)) {
-    const steps = adaptStepsToTools(
-      [
-        {
-          id: "s1",
-          title: "核对 TX / RX 是否交叉连接以及是否共地",
-          instruction:
-            "逐根捋一遍接线：模块 TX 必须接板子 RX，模块 RX 接板子 TX，且两者的 GND 必须可靠连通（最常漏接或接反）。",
-          toolNeeded: "目视/无需工具",
-          expectedNormal: "形成 TX↔RX 交叉接线，且 GND 到 GND 导通良好。",
-          ifAbnormal: "如果接成了 TX-TX / RX-RX 或忘记接 GND，调换接线并接好共地后再重新上电测试。",
-        },
-        {
-          id: "s2",
-          title: "做 USB 转 TTL 模块自发自收回环测试",
-          instruction:
-            "拔掉目标板，只用一根杜邦线把 USB 转 TTL 模块自己的 TX 和 RX 短接，在电脑串口助手发任意字符看能否原样收到。",
-          toolNeeded: "USB转TTL模块",
-          expectedNormal: "发送什么字符，接收区立刻原样显示相同字符（证明驱动、端口和模块都正常）。",
-          ifAbnormal: "收不到说明电脑驱动、COM 口选错或转换模块损坏，先排除电脑端问题。",
-        },
-        {
-          id: "s3",
-          title: "测量串口 TX 空闲电平与电平标准",
-          instruction:
-            "保持上电，万用表打到直流电压档，黑表笔接板子 GND，红表笔测板子串口 TX 引脚对地电压。",
-          toolNeeded: "万用表",
-          expectedNormal: "TTL 串口空闲时通常为高电平（约 3.3V 或 5V）；有数据发送时读数会轻微向下跳动。",
-          ifAbnormal: "若一直为 0V，可能是引脚未初始化、板子未跑起程序，或电平模式不匹配（如实际为 RS232/RS485）。",
-        },
-      ],
-      req.tools,
-    );
+    const steps = [
+      {
+        id: "s1",
+        title: "核对 TX / RX 是否交叉连接以及是否共地",
+        instruction:
+          "先给目标板和模块断电，再沿线核对模块 TX 到板子 RX、模块 RX 到板子 TX，以及两端 GND 是否接线。不做电气导通判断。",
+        toolNeeded: "目视/无需工具",
+        expectedNormal: "外观上 TX 与 RX 交叉，GND 接 GND，插头没有错位或松动。",
+        ifAbnormal: "如发现接反或漏接共地，先保持断电并记下。更正接线、核对双方电平兼容后再上电。",
+      },
+      {
+        id: "s2",
+        title: "做 USB 转 TTL 模块自发自收回环测试",
+        instruction:
+          "拔掉目标板，只用一根杜邦线把 USB 转 TTL 模块自己的 TX 和 RX 短接，在电脑串口助手发任意字符看能否原样收到。",
+        toolNeeded: "USB转TTL模块",
+        expectedNormal: "发送什么字符，接收区立刻原样显示相同字符（证明驱动、端口和模块都正常）。",
+        ifAbnormal: "收不到说明电脑驱动、COM 口选错或转换模块损坏，先排除电脑端问题。",
+      },
+      {
+        id: "s3",
+        title: "测量串口 TX 空闲电平与电平标准",
+        instruction:
+          "保持上电，万用表打到直流电压档，黑表笔接板子 GND，红表笔测板子串口 TX 引脚对地电压。",
+        toolNeeded: "万用表",
+        expectedNormal: "TTL 串口空闲时通常为高电平（约 3.3V 或 5V）；有数据发送时读数会轻微向下跳动。",
+        ifAbnormal: "若一直为 0V，可能是引脚未初始化、板子未跑起程序，或电平模式不匹配（如实际为 RS232/RS485）。",
+      },
+    ];
 
     return {
       isDemo: true,
@@ -236,38 +222,35 @@ export function getDemoResponse(
 
   // 场景 3：步进电机 / 外设异常
   if (/电机|步进|抖动|嗡嗡|驱动/.test(text)) {
-    const steps = adaptStepsToTools(
-      [
-        {
-          id: "s1",
-          title: "断电用通断档确认步进电机两组线圈配对",
-          instruction:
-            "断开电机与驱动板连线，万用表打到蜂鸣档或电阻档，两两测量 4 根电机线，找出相互导通（阻值约几欧到十几欧）的两组线圈（A+/A- 与 B+/B-）。",
-          toolNeeded: "万用表",
-          expectedNormal: "4 根线能明确分成互不相通的 2 组，每组内部阻值相近。",
-          ifAbnormal: "如果把原本同一组线圈拆散接错到 A/B 相，电机就会原地抖动不转；按实测线圈重新对应接入驱动板。",
-        },
-        {
-          id: "s2",
-          title: "核对驱动板脉冲频率与细分设置",
-          instruction:
-            "目视检查驱动板上的细分拨码开关设置，先将发送给驱动板的启动脉冲频率降低（例如从几百 Hz 起步）测试是否能平滑转动。",
-          toolNeeded: "目视/无需工具",
-          expectedNormal: "降低启动频率后电机能平稳连续旋转且噪音明显变小。",
-          ifAbnormal: "低频仍只抖不转，重点检查方向/使能（DIR/ENA）引脚接线与驱动电流电位器（VREF）。",
-        },
-        {
-          id: "s3",
-          title: "测量驱动板 12V 供电在上电驱动时是否被拉低",
-          instruction:
-            "电机通电锁轴瞬间，万用表直流电压档测量驱动板电源输入端 12V 与 GND 之间电压。",
-          toolNeeded: "万用表",
-          expectedNormal: "保持在 11.5V～12.5V 稳定不跌落。",
-          ifAbnormal: "电压明显掉到 10V 以下说明电源带载电流不足或线径过细，需换更大电流的 12V 电源。",
-        },
-      ],
-      req.tools,
-    );
+    const steps = [
+      {
+        id: "s1",
+        title: "断电用通断档确认步进电机两组线圈配对",
+        instruction:
+          "断开电机与驱动板连线，万用表打到蜂鸣档或电阻档，两两测量 4 根电机线，找出相互导通（阻值约几欧到十几欧）的两组线圈（A+/A- 与 B+/B-）。",
+        toolNeeded: "万用表",
+        expectedNormal: "4 根线能明确分成互不相通的 2 组，每组内部阻值相近。",
+        ifAbnormal: "如果把原本同一组线圈拆散接错到 A/B 相，电机就会原地抖动不转；按实测线圈重新对应接入驱动板。",
+      },
+      {
+        id: "s2",
+        title: "核对细分拨码与电机接线外观",
+        instruction:
+          "保持断电，记录驱动板细分拨码的位置，和板上标示或使用说明比对。目视确认电机插头没有插歪或松动。",
+        toolNeeded: "目视/无需工具",
+        expectedNormal: "拨码与预期细分设置一致，插头完全插入，无明显脱线。",
+        ifAbnormal: "发现设置不符或松动就先记录，未确定线圈配对前不要试着带电换线。",
+      },
+      {
+        id: "s3",
+        title: "测量驱动板 12V 供电在上电驱动时是否被拉低",
+        instruction:
+          "电机通电锁轴瞬间，万用表直流电压档测量驱动板电源输入端 12V 与 GND 之间电压。",
+        toolNeeded: "万用表",
+        expectedNormal: "保持在 11.5V～12.5V 稳定不跌落。",
+        ifAbnormal: "电压明显掉到 10V 以下说明电源带载电流不足或线径过细，需换更大电流的 12V 电源。",
+      },
+    ];
 
     return {
       isDemo: true,
@@ -301,38 +284,35 @@ export function getDemoResponse(
 
   // 场景 1：电源发烫 / 短路 / 电压异常
   if (/发烫|短路|不亮|5V|3\.3V|稳压|1117|供电|电压/.test(text)) {
-    const steps = adaptStepsToTools(
-      [
-        {
-          id: "s1",
-          title: "断电测电源对地是否短路",
-          instruction:
-            "完全断开 5V 供电，将万用表打到蜂鸣档（通断档），红黑表笔分别测量 5V-GND 以及 3.3V-GND。",
-          toolNeeded: "万用表",
-          expectedNormal: "蜂鸣器不持续长鸣（可能会因电容充电“滴”一声短响后停止），阻值通常大于几百欧姆。",
-          ifAbnormal: "如果持续长鸣且阻值接近 0Ω，说明对应电源轨存在硬短路，切勿再次通电，优先排查贴片电容与稳压芯片引脚是否连锡。",
-        },
-        {
-          id: "s2",
-          title: "核对稳压芯片丝印与引脚方向",
-          instruction:
-            "断电目视检查稳压芯片（如 AMS1117）方向与焊盘是否反焊，不同封装引脚定义请务必核对官方 Datasheet，切勿凭感觉盲猜。",
-          toolNeeded: "目视/无需工具",
-          expectedNormal: "散热大焊盘和引脚与 PCB 丝印完全吻合，周围无锡珠、无桥接。",
-          ifAbnormal: "若焊反或引脚连锡，先用吸锡带/电烙铁返修清理，复测无短路后再上电。",
-        },
-        {
-          id: "s3",
-          title: "确认无短路后短时上电测输入/输出电压",
-          instruction:
-            "确认对地不短路后，将万用表打到直流电压档（20V 档），黑表笔接 GND，红表笔依次点测稳压芯片输入脚与输出脚电压。",
-          toolNeeded: "万用表",
-          expectedNormal: "输入端稳定在约 5.0V，输出端稳定在 3.2V～3.4V 且芯片常温微温。",
-          ifAbnormal: "若输入被拉低或输出远低于 3.3V，说明后级芯片存在过流或芯片已损坏，需要逐个断开后级负载排查。",
-        },
-      ],
-      req.tools,
-    );
+    const steps = [
+      {
+        id: "s1",
+        title: "断电测电源对地是否短路",
+        instruction:
+          "完全断开 5V 供电，将万用表打到蜂鸣档（通断档），红黑表笔分别测量 5V-GND 以及 3.3V-GND。",
+        toolNeeded: "万用表",
+        expectedNormal: "蜂鸣器不持续长鸣（可能会因电容充电“滴”一声短响后停止），阻值通常大于几百欧姆。",
+        ifAbnormal: "如果持续长鸣且阻值接近 0Ω，说明对应电源轨存在硬短路，切勿再次通电，优先排查贴片电容与稳压芯片引脚是否连锡。",
+      },
+      {
+        id: "s2",
+        title: "核对稳压芯片丝印与引脚方向",
+        instruction:
+          "断电目视检查稳压芯片（如 AMS1117）方向与焊盘是否反焊，不同封装引脚定义请务必核对官方 Datasheet，切勿凭感觉盲猜。",
+        toolNeeded: "目视/无需工具",
+        expectedNormal: "散热大焊盘和引脚与 PCB 丝印完全吻合，周围无锡珠、无桥接。",
+        ifAbnormal: "若看见焊反或连锡，保持断电并记录位置；需返修并确认无短路后再上电。",
+      },
+      {
+        id: "s3",
+        title: "确认无短路后短时上电测输入/输出电压",
+        instruction:
+          "确认对地不短路后，将万用表打到直流电压档（20V 档），黑表笔接 GND，红表笔依次点测稳压芯片输入脚与输出脚电压。",
+        toolNeeded: "万用表",
+        expectedNormal: "输入端稳定在约 5.0V，输出端稳定在 3.2V～3.4V 且芯片常温微温。",
+        ifAbnormal: "若输入被拉低或输出远低于 3.3V，说明后级芯片存在过流或芯片已损坏，需要逐个断开后级负载排查。",
+      },
+    ];
 
     return {
       isDemo: true,
@@ -365,29 +345,26 @@ export function getDemoResponse(
   }
 
   // 通用兜底场景（任何自由输入的冷门故障）
-  const fallbackSteps = adaptStepsToTools(
-    [
-      {
-        id: "s1",
-        title: "断电目视排查接线、极性与焊点",
-        instruction:
-          "先完全断电，仔细检查电源正负极、接插件插针有无错位，以及新焊器件有无连锡、虚焊或反向；不确定的芯片引脚请对照官方数据手册核实。",
-        toolNeeded: "目视/无需工具",
-        expectedNormal: "接线牢靠无错位，焊点干净无桥接，板面无烧焦变色痕迹。",
-        ifAbnormal: "发现异常接线或焊点立即修正，避免带病上电扩大损坏。",
-      },
-      {
-        id: "s2",
-        title: "逐级测量核心供电电压是否正常",
-        instruction:
-          "确认电源对地不短路后通电，用万用表直流电压档依次测量总输入电压和各级稳压输出电压（如 5V / 3.3V）。",
-        toolNeeded: "万用表",
-        expectedNormal: "各级供电电压落在标称值 ±5% 范围内且稳定无剧烈跳变。",
-        ifAbnormal: "若某一级电压明显偏低或为 0V，先断开该级后级负载排查短路或前级供电问题。",
-      },
-    ],
-    req.tools,
-  );
+  const fallbackSteps = [
+    {
+      id: "s1",
+      title: "断电目视排查接线、极性与焊点",
+      instruction:
+        "先完全断电，仔细检查电源正负极、接插件插针有无错位，以及新焊器件有无连锡、虚焊或反向；不确定的芯片引脚请对照官方数据手册核实。",
+      toolNeeded: "目视/无需工具",
+      expectedNormal: "接线牢靠无错位，焊点干净无桥接，板面无烧焦变色痕迹。",
+      ifAbnormal: "若看到错接、桥接或烧焦，保持断电并记录位置；先处理异常再复查，不要反复上电。",
+    },
+    {
+      id: "s2",
+      title: "逐级测量核心供电电压是否正常",
+      instruction:
+        "确认电源对地不短路后通电，用万用表直流电压档依次测量总输入电压和各级稳压输出电压（如 5V / 3.3V）。",
+      toolNeeded: "万用表",
+      expectedNormal: "各级供电电压落在标称值 ±5% 范围内且稳定无剧烈跳变。",
+      ifAbnormal: "若某一级电压明显偏低或为 0V，先断开该级后级负载排查短路或前级供电问题。",
+    },
+  ];
 
   return {
     isDemo: true,

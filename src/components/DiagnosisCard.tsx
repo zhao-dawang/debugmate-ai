@@ -24,6 +24,7 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import { compressImageFile } from "@/lib/image-compress";
 import { ImageSourceSheet } from "./ImageSourceSheet";
 import { exportDiagnosisToMarkdown } from "@/lib/logbook";
+import { isPages, openStudio } from "@/lib/pages";
 import {
   MAX_DESCRIPTION_LENGTH,
   MAX_IMAGES,
@@ -424,6 +425,7 @@ export function DiagnosisCard({
 
             <textarea
               rows={2}
+              aria-label="新的排查结果"
               maxLength={MAX_DESCRIPTION_LENGTH}
               value={followUpText}
               onChange={(e) => setFollowUpText(e.target.value)}
@@ -463,49 +465,58 @@ export function DiagnosisCard({
           </div>
 
           <div className="flex flex-col gap-2 border-t border-blue-100/80 bg-white/60 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-            <div>
-              <button
-                type="button"
-                disabled={compressing || followUpImages.length >= MAX_IMAGES}
-                onClick={handleOpenFollowUpImagePicker}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-              >
-                <Camera className="h-3.5 w-3.5" />
-                <span>
-                  {compressing
-                    ? "压缩中…"
-                    : `附新照片 ${followUpImages.length}/${MAX_IMAGES}`}
-                </span>
-              </button>
-              <input
-                ref={cameraRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                aria-label="调用手机后置相机拍摄追问照片"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files) {
-                    void handleFollowUpFiles(e.target.files);
-                    e.target.value = "";
-                  }
-                }}
-              />
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                multiple
-                aria-label="从相册或本地选择追问照片"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files) {
-                    void handleFollowUpFiles(e.target.files);
-                    e.target.value = "";
-                  }
-                }}
-              />
-            </div>
+            {isPages ? (
+              <p className="text-xs text-slate-600">
+                可继续提交文字。要附图，
+                <button type="button" onClick={openStudio} className="font-bold text-blue-700 underline">
+                  前往魔搭识图 ↗
+                </button>
+              </p>
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  disabled={compressing || followUpImages.length >= MAX_IMAGES}
+                  onClick={handleOpenFollowUpImagePicker}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>
+                    {compressing
+                      ? "压缩中…"
+                      : `附新照片 ${followUpImages.length}/${MAX_IMAGES}`}
+                  </span>
+                </button>
+                <input
+                  ref={cameraRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  aria-label="调用手机后置相机拍摄追问照片"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) {
+                      void handleFollowUpFiles(e.target.files);
+                      e.target.value = "";
+                    }
+                  }}
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  aria-label="从相册或本地选择追问照片"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) {
+                      void handleFollowUpFiles(e.target.files);
+                      e.target.value = "";
+                    }
+                  }}
+                />
+              </div>
+            )}
 
             <button
               type="button"

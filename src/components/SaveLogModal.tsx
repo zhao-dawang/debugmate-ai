@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookmarkPlus, X } from "lucide-react";
 
 interface SaveLogModalProps {
   initialTitle: string;
-  onConfirm: (title: string, resolutionNote: string) => void;
+  onConfirm: (title: string, resolutionNote: string) => boolean;
   onClose: () => void;
 }
 
@@ -17,31 +17,45 @@ export function SaveLogModal({
   const safeInitialTitle = initialTitle.trim().slice(0, 200);
   const [title, setTitle] = useState(safeInitialTitle);
   const [resolutionNote, setResolutionNote] = useState("");
+  const [saveFailed, setSaveFailed] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    titleRef.current?.focus({ preventScroll: true });
+    return () => dialog?.close();
+  }, []);
+
+  function close() {
+    dialogRef.current?.close();
+    onClose();
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    onConfirm(
+    const saved = onConfirm(
       (title.trim() || safeInitialTitle).slice(0, 200),
       resolutionNote.trim().slice(0, 2000),
     );
+    if (saved) close();
+    else setSaveFailed(true);
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+    <dialog
+      ref={dialogRef}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-4 open:flex open:items-center open:justify-center backdrop:bg-slate-900/45 backdrop:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="保存到我的调试经验本"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) close();
       }}
     >
       <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6">
@@ -56,7 +70,7 @@ export function SaveLogModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="关闭弹窗"
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
           >
@@ -74,6 +88,7 @@ export function SaveLogModal({
             </label>
             <input
               id="log-title"
+              ref={titleRef}
               type="text"
               required
               maxLength={200}
@@ -105,10 +120,16 @@ export function SaveLogModal({
             记录仅保存在当前浏览器本地（不上传云端，也不保存大体积原图），支持随时搜索和一键导出 Markdown 总结。
           </p>
 
+          {saveFailed && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              经验本操作失败，草稿还在。请检查本地存储权限或可用空间后重试。
+            </p>
+          )}
+
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               取消
@@ -122,6 +143,6 @@ export function SaveLogModal({
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

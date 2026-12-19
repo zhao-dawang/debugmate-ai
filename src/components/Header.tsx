@@ -92,6 +92,7 @@ export function Header({
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => onNavigate(item.id)}
                 className={`relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition md:px-3.5 md:text-sm ${
                   active
