@@ -166,7 +166,7 @@ const tests = {
     await t.click("串口接上收不到数据", "main", false);
     await t.see("主板供电正常但串口无输出数据排查");
     assert.equal(await t.ev("document.querySelectorAll(" + q('ol[aria-label="全部排查步骤"] li') + ").length"), 1);
-    assert.match(await t.ev("document.querySelector('#guided-step-heading').parentElement.innerText"), /目视\/无需工具/);
+    assert.match(await t.ev("document.querySelector('[data-guided-step-heading]').parentElement.innerText"), /目视\/无需工具/);
     await t.see("不显示需要USB转TTL模块、万用表的步骤");
     assert(!(await t.body()).includes("测量串口 TX 空闲电平与电平标准"));
 
@@ -199,15 +199,20 @@ const tests = {
       await t.click("收起", "main");
     }
     await diagnose(t);
-    const guide = 'section[aria-labelledby="guided-step-heading"]';
-    const title = () => t.ev("document.querySelector('#guided-step-heading')?.innerText");
-    const panel = () => t.ev("document.querySelector('#guided-step-heading')?.parentElement.innerText");
+    const guide = 'section[data-guided-steps]';
+    const title = () => t.ev("document.querySelector('[data-guided-step-heading]')?.innerText");
+    const panel = () => t.ev("document.querySelector('[data-guided-step-heading]')?.parentElement.innerText");
     await until(async () => (await title())?.includes("断电测电源对地是否短路"), "first executable step");
+    assert.equal(
+      await t.ev("(()=>{const s=document.querySelector('section[data-guided-steps]');const h=document.querySelector('[data-guided-step-heading]');return Boolean(s&&h&&h.id&&s.getAttribute('aria-labelledby')===h.id)})()"),
+      true,
+      "guided section aria-labelledby must match dynamic heading id",
+    );
     assert.match(await panel(), /工具：万用表/);
     assert.match(await panel(), /正常参考/);
     assert.match(await panel(), /如果异常/);
     const viewport = await until(() => t.ev(`(() => {
-      const heading=document.querySelector('#guided-step-heading');
+      const heading=document.querySelector('[data-guided-step-heading]');
       if(!heading) return null;
       const card=heading.parentElement;
       const normal=[...card.querySelectorAll('strong')].find(p=>p.innerText==='正常参考');

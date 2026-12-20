@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   FlaskConical,
   PencilLine,
   Plus,
@@ -56,6 +57,8 @@ type ApiResponse = ApiSuccess | { error: string; code?: string };
 interface SessionSnapshot {
   description: string;
   selectedTags: string[];
+  tools: string[];
+  images: string[];
   hadImages: boolean;
 }
 
@@ -80,6 +83,8 @@ export default function DebugMateWebsitePage() {
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot>({
     description: "",
     selectedTags: [],
+    tools: [...DEFAULT_TOOLS],
+    images: [],
     hadImages: false,
   });
   const [editingPromptInWorkbench, setEditingPromptInWorkbench] = useState(false);
@@ -175,11 +180,38 @@ export default function DebugMateWebsitePage() {
     setStreamState(null);
     setErrorMsg(null);
     setEditingPromptInWorkbench(false);
-    setSessionSnapshot({ description: "", selectedTags: [], hadImages: false });
+    setSessionSnapshot({
+      description: "",
+      selectedTags: [],
+      tools: [...tools],
+      images: [],
+      hadImages: false,
+    });
     if (goHome) {
       navigateTo("home");
     }
     showToast("已开启全新排查");
+  }
+
+  function handleSwitchDemoMode(next: boolean) {
+    if (isPages && !next) {
+      openStudio();
+      return;
+    }
+    if (next === demoMode) return;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    activeRequestIdRef.current += 1;
+    setLoading(false);
+    setIsFollowUpLoading(false);
+    setStreamState(null);
+    setDemoMode(next);
+    setErrorMsg(null);
+    showToast(
+      next
+        ? "已切换到离线演示模式（免 Key 免费体验预设案例）"
+        : "已切换到在线 AI 模式（默认极速流式响应）",
+    );
   }
 
   function handleQuickRunCase(demoCase: DemoCase) {
@@ -399,6 +431,7 @@ export default function DebugMateWebsitePage() {
   async function callDiagnoseApi(payload: {
     desc: string;
     tags?: string[];
+    tools?: string[];
     imgs: string[];
     history?: HistoryTurn[];
     checkedSteps?: string[];
@@ -415,6 +448,7 @@ export default function DebugMateWebsitePage() {
     const requestId = ++activeRequestIdRef.current;
 
     const activeTags = payload.tags ?? selectedTags;
+    const activeTools = payload.tools ?? tools;
     const isFollowUp = Boolean(payload.appendRound);
     const effectiveDemo = isPages || (payload.overrideDemoMode ?? demoMode);
 
@@ -425,6 +459,8 @@ export default function DebugMateWebsitePage() {
       setSessionSnapshot({
         description: payload.desc,
         selectedTags: [...activeTags],
+        tools: [...activeTools],
+        images: [...payload.imgs],
         hadImages: payload.imgs.length > 0,
       });
     }
@@ -450,7 +486,7 @@ export default function DebugMateWebsitePage() {
       const input = {
         description: payload.desc,
         selectedTags: activeTags,
-        tools,
+        tools: activeTools,
         images: payload.imgs,
         history: payload.history ?? [],
         checkedSteps: payload.checkedSteps ?? [],
@@ -532,9 +568,10 @@ export default function DebugMateWebsitePage() {
 
   function handleSubmitClarification(answers: ClarificationAnswer[]) {
     void callDiagnoseApi({
-      desc: sessionSnapshot.description || description,
+      desc: sessionSnapshot.description,
       tags: sessionSnapshot.selectedTags,
-      imgs: images,
+      tools: sessionSnapshot.tools,
+      imgs: sessionSnapshot.images,
       clarificationAnswers: answers,
       skipClarify: true,
       appendRound: false,
@@ -543,9 +580,10 @@ export default function DebugMateWebsitePage() {
 
   function handleSkipClarification() {
     void callDiagnoseApi({
-      desc: sessionSnapshot.description || description,
+      desc: sessionSnapshot.description,
       tags: sessionSnapshot.selectedTags,
-      imgs: images,
+      tools: sessionSnapshot.tools,
+      imgs: sessionSnapshot.images,
       skipClarify: true,
       appendRound: false,
     });
@@ -573,6 +611,7 @@ export default function DebugMateWebsitePage() {
     return callDiagnoseApi({
       desc: feedback || "（附上了新的测量照片，请结合前序排查继续判断）",
       tags: sessionSnapshot.selectedTags,
+      tools: sessionSnapshot.tools,
       imgs: followUpImages,
       history,
       checkedSteps: latestRound ? describeStepObservations(latestRound.diagnosis.steps, latestRound.observations) : [],
@@ -608,13 +647,13 @@ export default function DebugMateWebsitePage() {
         saveLogbookEntry({
           title,
           faultInput: {
-            description: sessionSnapshot.description || description,
+            description: sessionSnapshot.description,
             selectedTags: sessionSnapshot.selectedTags,
           },
           diagnosis: latest.diagnosis,
           observations: latest.observations,
           resolutionNote,
-          hadImages: sessionSnapshot.hadImages || images.length > 0,
+          hadImages: sessionSnapshot.hadImages,
         }),
       "已保存到「我的经验本」！",
       { showFailureToast: false },
@@ -632,16 +671,7 @@ export default function DebugMateWebsitePage() {
         activeSection={activeSection}
         onNavigate={navigateTo}
         demoMode={demoMode}
-        onToggleDemoMode={(next) => {
-          if (isPages && !next) return openStudio();
-          setDemoMode(next);
-          setErrorMsg(null);
-          showToast(
-            next
-              ? "已切换到离线演示模式（免 Key 免费体验预设案例）"
-              : "已切换到在线 AI 模式（默认极速流式响应）",
-          );
-        }}
+        onToggleDemoMode={handleSwitchDemoMode}
         logbookCount={logbook.length}
         hasActiveSession={hasActiveSession}
       />
@@ -671,7 +701,7 @@ export default function DebugMateWebsitePage() {
             </span>
             <button
               type="button"
-              onClick={isPages ? openStudio : () => setDemoMode(false)}
+              onClick={isPages ? openStudio : () => handleSwitchDemoMode(false)}
               className="shrink-0 whitespace-nowrap font-bold text-amber-800 underline hover:text-amber-950"
             >
               {isPages ? "前往魔搭诊断 ↗" : "切回在线 AI"}
@@ -735,13 +765,44 @@ export default function DebugMateWebsitePage() {
                       <button
                         type="button"
                         onClick={() => {
+                          const draftDesc = description.trim();
+                          const useSnapshot =
+                            draftDesc.length === 0 &&
+                            (sessionSnapshot.description.trim().length > 0 ||
+                              (images.length === 0 &&
+                                sessionSnapshot.images.length > 0));
+                          const retryDesc =
+                            draftDesc || sessionSnapshot.description.trim();
+                          const retryTags = useSnapshot
+                            ? [...sessionSnapshot.selectedTags]
+                            : [...selectedTags];
+                          const retryTools = useSnapshot
+                            ? [...sessionSnapshot.tools]
+                            : [...tools];
+                          const retryImgs =
+                            images.length > 0
+                              ? [...images]
+                              : [...sessionSnapshot.images];
+
                           setDemoMode(true);
                           setErrorMsg(null);
-                          const retryDesc =
-                            description.trim() ||
-                            sessionSnapshot.description.trim();
-                          if (retryDesc.length > 0 || images.length > 0) {
-                            handleStartDiagnosis(true);
+                          if (retryDesc.length > 0 || retryImgs.length > 0) {
+                            setDescription(retryDesc);
+                            setSelectedTags(retryTags);
+                            setTools(retryTools);
+                            saveTools(retryTools);
+                            setImages(retryImgs);
+                            setEditingPromptInWorkbench(false);
+                            navigateTo("workbench");
+                            void callDiagnoseApi({
+                              desc: retryDesc,
+                              tags: retryTags,
+                              tools: retryTools,
+                              imgs: retryImgs,
+                              overrideDemoMode: true,
+                              appendRound: false,
+                              startFreshSession: true,
+                            });
                           }
                         }}
                         className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
@@ -763,7 +824,9 @@ export default function DebugMateWebsitePage() {
                     排错工作台
                   </h1>
                   <p className="mt-1 text-sm text-slate-500">
-                    输入故障现象或上传电路板照片，马上生成结构化排查清单
+                    {isPages
+                      ? "选择故障案例或输入现象，按手头的工具体验结构化排查清单"
+                      : "输入故障现象或上传电路板照片，马上生成结构化排查清单"}
                   </p>
                 </div>
                 <HeroComposer
@@ -786,15 +849,38 @@ export default function DebugMateWebsitePage() {
             ) : (
               <div className="space-y-3 sm:space-y-4">
                 <div className="studio-card flex flex-wrap items-start justify-between gap-2 rounded-2xl px-3 py-2 sm:px-5">
-                  <details className="min-w-0 flex-1 pt-1 text-xs text-slate-700">
-                    <summary className="cursor-pointer py-1 text-xs font-semibold">本轮故障描述</summary>
-                    <p className="mt-1 break-words">
-                      {sessionSnapshot.description || "（通过现场图片发起排查）"}
-                    </p>
-                    <p className="mt-1 flex items-start gap-1 break-words text-slate-600">
-                      <Wrench className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>{tools.length > 0 ? tools.join(" · ") : "仅目视检查"}</span>
-                    </p>
+                  <details className="group min-w-0 flex-1 text-xs text-slate-700">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 [&::-webkit-details-marker]:hidden">
+                      <span className="shrink-0 font-semibold text-slate-900">本轮故障</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-600">
+                        {sessionSnapshot.description || "（通过现场图片发起排查）"}
+                      </span>
+                      <span className="hidden shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 sm:inline-flex">
+                        <Wrench className="h-3 w-3 shrink-0 text-slate-500" aria-hidden="true" />
+                        <span className="max-w-[140px] truncate">
+                          {sessionSnapshot.tools.length > 0
+                            ? sessionSnapshot.tools.join(" · ")
+                            : "仅目视"}
+                        </span>
+                      </span>
+                      <ChevronDown
+                        className="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    <div className="mt-1.5 space-y-1 border-t border-slate-100 pt-1.5">
+                      <p className="break-words text-slate-700">
+                        {sessionSnapshot.description || "（通过现场图片发起排查）"}
+                      </p>
+                      <p className="flex items-start gap-1 break-words text-slate-600">
+                        <Wrench className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {sessionSnapshot.tools.length > 0
+                            ? sessionSnapshot.tools.join(" · ")
+                            : "仅目视检查"}
+                        </span>
+                      </p>
+                    </div>
                   </details>
                   <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <button

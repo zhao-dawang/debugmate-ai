@@ -30,6 +30,8 @@ import {
   type SpeedMode,
 } from "@/lib/schemas";
 
+const PAGES_IMAGE_ERROR = "本地演示仅支持文字，图片识别请点击“魔搭识图 ↗”";
+
 interface HeroComposerProps {
   description: string;
   onDescriptionChange: (value: string) => void;
@@ -67,6 +69,7 @@ export function HeroComposer({
 }: HeroComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const compressingRef = useRef(false);
   const [imageSheetOpen, setImageSheetOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
@@ -82,6 +85,13 @@ export function HeroComposer({
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
+    if (isPages) {
+      setUploadError(PAGES_IMAGE_ERROR);
+      return;
+    }
+
+    if (compressing || compressingRef.current) return;
+
     setUploadError(null);
     const remainingSlots = MAX_IMAGES - images.length;
     if (remainingSlots <= 0) {
@@ -96,6 +106,7 @@ export function HeroComposer({
       );
     }
 
+    compressingRef.current = true;
     setCompressing(true);
     try {
       const nextImages = [...images];
@@ -109,6 +120,7 @@ export function HeroComposer({
         err instanceof Error ? err.message : "图片处理失败，请重试。",
       );
     } finally {
+      compressingRef.current = false;
       setCompressing(false);
     }
   }
@@ -125,6 +137,11 @@ export function HeroComposer({
     }
     if (imageFiles.length > 0) {
       e.preventDefault();
+      if (isPages) {
+        setUploadError(PAGES_IMAGE_ERROR);
+        return;
+      }
+      if (compressing || compressingRef.current) return;
       void handleFiles(imageFiles);
     }
   }
@@ -158,9 +175,9 @@ export function HeroComposer({
     <div className="mx-auto w-full max-w-3xl">
       {!compact && !hideHeading && (
         <div className="mb-5 text-center sm:mb-7">
-          <h1 className="lab-title text-[clamp(21px,7vw,26px)] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl">
+          <h1 className="text-[clamp(21px,7vw,26px)] leading-[1.35] font-extrabold tracking-tight text-[#0e254d] sm:text-5xl">
             硬件排错，
-            <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-[#213fd9] via-[#0079e3] to-[#008b9e] bg-clip-text text-transparent">
               不再盲目试错
             </span>
           </h1>
@@ -174,6 +191,7 @@ export function HeroComposer({
       <div
         onDragOver={(e) => {
           e.preventDefault();
+          if (isPages || compressing) return;
           setDragging(true);
         }}
         onDragLeave={() => setDragging(false)}
@@ -181,16 +199,21 @@ export function HeroComposer({
           e.preventDefault();
           setDragging(false);
           if (e.dataTransfer.files?.length) {
+            if (isPages) {
+              setUploadError(PAGES_IMAGE_ERROR);
+              return;
+            }
+            if (compressing || compressingRef.current) return;
             void handleFiles(e.dataTransfer.files);
           }
         }}
         className={`hero-composer relative overflow-hidden rounded-3xl transition sm:rounded-[26px] ${
-          dragging
+          dragging && !isPages
             ? "border-blue-500 ring-4 ring-blue-500/15"
-            : "focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-500/10"
+            : ""
         }`}
       >
-        {dragging && (
+        {dragging && !isPages && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-blue-50/95 backdrop-blur-xs">
             <div className="rounded-2xl border-2 border-dashed border-blue-500 bg-white px-5 py-3 text-sm font-bold text-blue-700 shadow-sm">
               松开即可上传电路板 / 芯片丝印照片（自动压缩）
@@ -199,7 +222,7 @@ export function HeroComposer({
         )}
 
         <div className="px-4 pt-3.5 pb-2 sm:px-6 sm:pt-5">
-          <label htmlFor="fault-description" className="mb-1.5 block text-xs font-bold text-slate-600">
+          <label htmlFor="fault-description" className="sr-only">
             故障描述
           </label>
           <textarea
@@ -207,7 +230,10 @@ export function HeroComposer({
             rows={compact ? 3 : 4}
             maxLength={MAX_DESCRIPTION_LENGTH}
             value={description}
-            onChange={(e) => onDescriptionChange(e.target.value)}
+            onChange={(e) => {
+              if (uploadError) setUploadError(null);
+              onDescriptionChange(e.target.value);
+            }}
             onPaste={handlePaste}
             onKeyDown={handleKeyDown}
             placeholder={isPages ? "例如：上电后电源灯不亮，稳压芯片发烫……" : "遇到了什么板子故障？直接用大白话描述，或粘贴电路板/芯片截图……"}
@@ -261,9 +287,20 @@ export function HeroComposer({
           )}
 
           {uploadError && (
-            <p className="mt-2.5 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700">
-              {uploadError}
-            </p>
+            <div
+              role="alert"
+              className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700"
+            >
+              <span>{uploadError}</span>
+              <button
+                type="button"
+                aria-label="关闭提示"
+                onClick={() => setUploadError(null)}
+                className="shrink-0 rounded-md p-0.5 text-rose-500 transition hover:bg-rose-100 hover:text-rose-800"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           )}
         </div>
 
@@ -272,7 +309,9 @@ export function HeroComposer({
           <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 sm:px-6">
             <div className="mb-2 flex items-center justify-between text-xs">
               <span className="font-bold text-slate-700">
-                勾选手头有的工具（自动记住）；演示会跳过缺少仪器的步骤
+                {isPages
+                  ? "勾选手头有的工具（自动记住）；离线演示会跳过缺少仪器的步骤"
+                  : "勾选手头有的工具（自动记住）；AI 仅按已选工具生成排查步骤"}
               </span>
               <button
                 type="button"
@@ -462,7 +501,7 @@ export function HeroComposer({
             type="button"
             disabled={!canSubmit}
             onClick={onSubmit}
-            className="diagnose-action inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 sm:w-auto sm:py-2"
+            className="diagnose-action inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-none disabled:bg-slate-200 disabled:text-slate-500 sm:w-auto sm:py-2"
           >
             {loading ? (
               <>

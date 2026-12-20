@@ -3,6 +3,8 @@
 .gitignore
 .superpowers
 .next
+out
+tsconfig.tsbuildinfo
 node_modules
 .env
 .env.*

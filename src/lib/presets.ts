@@ -53,6 +53,32 @@ export const DEMO_CASES: readonly DemoCase[] = [
   },
 ] as const;
 
+const VISUAL_FALLBACK_STEP: TroubleshootStep = {
+  id: "s-visual",
+  title: "断电目视复查接线、极性与焊点",
+  instruction:
+    "先完全断开电源，沿供电与信号路径逐一核对正负极、接插件插针方向以及关键焊点有无连锡、虚焊或烧焦变色；不确定的芯片引脚请对照官方 Datasheet 核实。",
+  toolNeeded: "目视/无需工具",
+  expectedNormal: "接线与极性正确、插头牢靠、焊点干净无桥接且板面无烧灼异味。",
+  ifAbnormal: "保持断电并记录异常位置，先处理接线或焊接问题确认安全后再通电复查。",
+};
+
+export function filterDemoStepsByTools(
+  steps: TroubleshootStep[],
+  tools: string[],
+): { steps: TroubleshootStep[]; omittedTools: string[] } {
+  const canRun = ({ toolNeeded }: TroubleshootStep) =>
+    toolNeeded === "目视/无需工具" || tools.includes(toolNeeded);
+  const filteredSteps = steps.filter(canRun);
+  const omittedTools = [
+    ...new Set(steps.filter((step) => !canRun(step)).map((step) => step.toolNeeded)),
+  ];
+  return {
+    steps: filteredSteps.length > 0 ? filteredSteps : [VISUAL_FALLBACK_STEP],
+    omittedTools,
+  };
+}
+
 /**
  * 离线演示模式响应生成器：
  * 不消耗真实 API 额度，完整覆盖“信息太少先反问 → 生成结构化排查清单 → 测量追问收窄范围”闭环。
@@ -63,17 +89,16 @@ export function getDemoResponse(
   const result = buildDemoResponse(req);
   if (result.mode !== "diagnose") return result;
 
-  const canRun = ({ toolNeeded }: TroubleshootStep) =>
-    toolNeeded === "目视/无需工具" || req.tools.includes(toolNeeded);
-  const omittedTools = [...new Set(
-    result.steps.filter((step) => !canRun(step)).map((step) => step.toolNeeded),
-  )];
-  if (omittedTools.length === 0) return result;
+  const { steps, omittedTools } = filterDemoStepsByTools(result.steps, req.tools);
+  if (omittedTools.length === 0 && result.steps.length > 0) return result;
 
   return {
     ...result,
-    steps: result.steps.filter(canRun),
-    nextPromptHint: `先反馈当前清单中能完成的检查。不显示需要${omittedTools.join("、")}的步骤；有这些工具后，在「修改重测」中勾选工具再运行。`,
+    steps,
+    nextPromptHint:
+      omittedTools.length > 0
+        ? `先反馈当前清单中能完成的检查。不显示需要${omittedTools.join("、")}的步骤；有这些工具后，在「修改重测」中勾选工具再运行。`
+        : result.nextPromptHint,
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { POST } from "@/app/api/diagnose/route";
-import { createDiagnoseHandler } from "@/lib/diagnose-handler";
+import { createDiagnoseHandler, getClientIp } from "@/lib/diagnose-handler";
 import { AiServiceError } from "@/lib/ai-client";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { MAX_BODY_BYTES, type DiagnoseRequest, type DiagnoseResponse } from "@/lib/schemas";
@@ -54,6 +54,39 @@ describe("POST /api/diagnose", () => {
     });
     const res2 = await handler(makeJsonRequest(hugeRaw));
     expect(res2.status).toBe(413);
+  });
+
+  it("cancels and returns 413 for chunked streaming body exceeding 4MB without Content-Length", async () => {
+    const handler = createDiagnoseHandler();
+    let chunksPulled = 0;
+    let streamCancelled = false;
+    const chunkSize = 512 * 1024; // 512KB per chunk; 9 chunks = 4.5MB > 4MB
+
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksPulled++;
+        controller.enqueue(new Uint8Array(chunkSize).fill(0x61));
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    const chunkedReq = new Request("http://localhost:3000/api/diagnose", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: oversizedStream,
+      // @ts-expect-error Node fetch requires duplex: "half" for streaming request bodies
+      duplex: "half",
+    });
+
+    expect(chunkedReq.headers.get("content-length")).toBeNull();
+    const res = await handler(chunkedReq);
+    expect(res.status).toBe(413);
+    const json = (await res.json()) as { code: string; error: string };
+    expect(json.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(streamCancelled).toBe(true);
+    expect(chunksPulled).toBeLessThanOrEqual(10);
   });
 
   it("returns 400 on invalid JSON or Zod validation failure", async () => {
@@ -134,6 +167,73 @@ describe("POST /api/diagnose", () => {
     const data = (await second.json()) as { error: string; code: string };
     expect(data.code).toBe("RATE_LIMITED");
     expect(data.error).toContain("演示模式");
+  });
+
+  it("prevents X-Forwarded-For spoofing by default and uses rightmost hop / x-real-ip only when TRUST_PROXY is enabled", async () => {
+    const defaultLimiter = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const defaultHandler = createDiagnoseHandler({
+      rateLimiter: defaultLimiter,
+      diagnoseFn: async () => MOCK_DIAGNOSE,
+    });
+
+    const r1 = await defaultHandler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "1.1.1.1" },
+      ),
+    );
+    expect(r1.status).toBe(200);
+
+    // Spoofing a different X-Forwarded-For header must NOT bypass rate limit when TRUST_PROXY is off
+    const r2 = await defaultHandler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "2.2.2.2" },
+      ),
+    );
+    expect(r2.status).toBe(429);
+
+    // When trustProxy is enabled, use rightmost proxy-appended hop (immune to prepended fake hops)
+    const proxyLimiter = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const proxyHandler = createDiagnoseHandler({
+      rateLimiter: proxyLimiter,
+      trustProxy: true,
+      diagnoseFn: async () => MOCK_DIAGNOSE,
+    });
+
+    const p1 = await proxyHandler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "1.1.1.1, 203.0.113.9" },
+      ),
+    );
+    expect(p1.status).toBe(200);
+
+    const p2 = await proxyHandler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "9.9.9.9, 203.0.113.9" },
+      ),
+    );
+    expect(p2.status).toBe(429);
+
+    const p3 = await proxyHandler(
+      makeJsonRequest(
+        { description: "串口没数据", tools: ["万用表"] },
+        { "x-forwarded-for": "9.9.9.9, 203.0.113.10" },
+      ),
+    );
+    expect(p3.status).toBe(200);
+
+    // x-real-ip precedence and <=64 char normalization
+    const longRealIpReq = makeJsonRequest(
+      { description: "x" },
+      { "x-real-ip": `  ${"A".repeat(100)}  ` },
+    );
+    expect(getClientIp(longRealIpReq, false)).toBe("local");
+    const normalized = getClientIp(longRealIpReq, true);
+    expect(normalized.length).toBe(64);
+    expect(normalized).toBe("a".repeat(64));
   });
 
   it("delegates valid live follow-up requests to diagnoseFn and returns isDemo=false", async () => {
@@ -229,10 +329,12 @@ describe("POST /api/diagnose", () => {
     expect(sseText).toContain('"totalTokens":400');
   });
 
-  it("handles early client SSE stream cancellation cleanly without throwing", async () => {
+  it("handles early client SSE stream cancellation cleanly and propagates AbortSignal upstream", async () => {
     let releaseStream!: () => void;
+    let receivedSignal: AbortSignal | undefined;
     const handler = createDiagnoseHandler({
-      diagnoseStreamFn: async (_req, callbacks) => {
+      diagnoseStreamFn: async (_req, callbacks, options) => {
+        receivedSignal = options?.signal;
         callbacks.onThinkingDelta?.("开始分析...");
         await new Promise<void>((resolve) => {
           releaseStream = resolve;
@@ -254,10 +356,51 @@ describe("POST /api/diagnose", () => {
     const reader = res.body!.getReader();
     const firstChunk = await reader.read();
     expect(firstChunk.done).toBe(false);
+    expect(receivedSignal).toBeDefined();
+    expect(receivedSignal?.aborted).toBe(false);
 
     // 模拟用户在生成中途点击「新建排查」取消连接
     await reader.cancel();
+    expect(receivedSignal?.aborted).toBe(true);
     releaseStream();
     await new Promise((r) => setTimeout(r, 10));
+  });
+
+  it("propagates request.signal abort to SSE diagnoseStreamFn", async () => {
+    const reqAbort = new AbortController();
+    let upstreamSignal: AbortSignal | undefined;
+    let releaseStream!: () => void;
+    const handler = createDiagnoseHandler({
+      diagnoseStreamFn: async (_req, callbacks, options) => {
+        upstreamSignal = options?.signal;
+        callbacks.onThinkingDelta?.("推理中...");
+        await new Promise<void>((resolve) => {
+          releaseStream = resolve;
+        });
+        return { result: MOCK_DIAGNOSE };
+      },
+    });
+
+    const req = new Request("http://localhost:3000/api/diagnose", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: reqAbort.signal,
+      body: JSON.stringify({
+        description: "板子无输出",
+        tools: ["万用表"],
+        speedMode: "deep",
+        stream: true,
+      }),
+    });
+
+    const res = await handler(req);
+    const reader = res.body!.getReader();
+    await reader.read();
+    expect(upstreamSignal?.aborted).toBe(false);
+
+    reqAbort.abort();
+    expect(upstreamSignal?.aborted).toBe(true);
+    releaseStream();
+    await reader.cancel();
   });
 });

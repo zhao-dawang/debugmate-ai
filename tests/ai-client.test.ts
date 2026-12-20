@@ -127,6 +127,17 @@ describe("ai-client", () => {
     expect(
       stripJsonFences("这是给你的 JSON 结果：\n```json\n{\"c\":3}\n```\n请查收"),
     ).toBe('{"c":3}');
+
+    // Pure valid JSON whose string field contains a markdown code block must NOT be corrupted
+    const jsonWithCodeBlock = JSON.stringify({
+      instruction: "检查串口参数：\n```text\n115200 8N1\n```",
+    });
+    expect(stripJsonFences(`  ${jsonWithCodeBlock}  `)).toBe(jsonWithCodeBlock);
+
+    // Outer fenced JSON that also contains an inner code block should strip only the outer fence
+    expect(stripJsonFences(`\`\`\`json\n${jsonWithCodeBlock}\n\`\`\``)).toBe(
+      jsonWithCodeBlock,
+    );
   });
 
   it("rejects placeholder API keys from .env.example (DeepSeek/Zhipu/Bailian) and returns cloud-friendly Chinese hints", async () => {
@@ -205,6 +216,64 @@ describe("ai-client", () => {
     expect(output.usage?.totalTokens).toBe(520);
     expect(events.some((e) => e.type === "thinking")).toBe(true);
     expect(events.some((e) => e.type === "content")).toBe(true);
+  });
+
+  it("stops streaming immediately on AbortSignal and skips repair completion retry", async () => {
+    const controller = new AbortController();
+    let repairCalled = false;
+    let passedSignal: AbortSignal | undefined;
+
+    await expect(
+      diagnoseWithAiStream(
+        { ...BASE_REQ, speedMode: "deep", stream: true },
+        {},
+        {
+          config: {
+            apiKey: "sk-test",
+            baseURL: "https://api.deepseek.com",
+            model: "deepseek-flash",
+          },
+          signal: controller.signal,
+          createStream: async function* (_params, options) {
+            passedSignal = options?.signal;
+            // Truncated invalid JSON before client disconnects
+            yield { contentDelta: '{"mode":"diagnose","sum' };
+            controller.abort();
+            yield { contentDelta: 'mary":"ignored"}' };
+          },
+          createCompletion: async () => {
+            repairCalled = true;
+            return JSON.stringify(VALID_DIAGNOSE);
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ status: 499, code: "CLIENT_ABORTED" });
+
+    expect(passedSignal).toBe(controller.signal);
+    expect(repairCalled).toBe(false);
+  });
+
+  it("skips repair completion in diagnoseWithAi when AbortSignal triggers after malformed first output", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+
+    await expect(
+      diagnoseWithAi(BASE_REQ, {
+        config: {
+          apiKey: "sk-test",
+          baseURL: "https://api.deepseek.com",
+          model: "deepseek-flash",
+        },
+        signal: controller.signal,
+        createCompletion: async () => {
+          calls++;
+          controller.abort();
+          return "{ broken json";
+        },
+      }),
+    ).rejects.toMatchObject({ status: 499, code: "CLIENT_ABORTED" });
+
+    expect(calls).toBe(1);
   });
 
   it("parses markdown-fenced valid JSON and enforces json_object + speed-aware max_tokens", async () => {

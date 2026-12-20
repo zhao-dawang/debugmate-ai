@@ -19,6 +19,7 @@ import { extractPartialDiagnosisPreview } from "./stream-preview";
 
 const DEFAULT_MAX_PER_HOUR = 20;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const MAX_IP_KEY_LENGTH = 64;
 
 function parseRateLimitFromEnv(): number {
   const raw = Number(process.env.RATE_LIMIT_MAX_PER_HOUR);
@@ -28,14 +29,90 @@ function parseRateLimitFromEnv(): number {
   return DEFAULT_MAX_PER_HOUR;
 }
 
-function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const firstHop = forwarded.split(",")[0]?.trim();
-    if (firstHop) return firstHop;
+function normalizeClientIpKey(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9.:_%-]/g, "");
+  return cleaned ? cleaned.slice(0, MAX_IP_KEY_LENGTH) : "local";
+}
+
+export function getClientIp(request: Request, trustProxy = false): string {
+  if (!trustProxy) {
+    return "local";
   }
   const realIp = request.headers.get("x-real-ip")?.trim();
-  return realIp || "local";
+  if (realIp) {
+    return normalizeClientIpKey(realIp);
+  }
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const rightMostHop = hops[hops.length - 1];
+    if (rightMostHop) {
+      return normalizeClientIpKey(rightMostHop);
+    }
+  }
+  return "local";
+}
+
+type BodyReadResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: "too_large" | "read_error" };
+
+async function readRequestBodyWithLimit(
+  request: Request,
+  maxBytes: number,
+): Promise<BodyReadResult> {
+  if (!request.body) {
+    try {
+      const text = await request.text();
+      if (Buffer.byteLength(text, "utf8") > maxBytes) {
+        return { ok: false, reason: "too_large" };
+      }
+      return { ok: true, text };
+    } catch {
+      return { ok: false, reason: "read_error" };
+    }
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, reason: "too_large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return { ok: false, reason: "read_error" };
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore if stream already released
+    }
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder("utf-8").decode(merged) };
 }
 
 function formatSseEvent(event: string, data: unknown): string {
@@ -43,17 +120,31 @@ function formatSseEvent(event: string, data: unknown): string {
 }
 
 export interface DiagnoseHandlerDeps {
-  diagnoseFn?: (req: DiagnoseRequest) => Promise<AiResult>;
+  diagnoseFn?: (
+    req: DiagnoseRequest,
+    options?: { signal?: AbortSignal },
+  ) => Promise<AiResult>;
   diagnoseStreamFn?: (
     req: DiagnoseRequest,
     callbacks: StreamCallbacks,
+    options?: { signal?: AbortSignal },
   ) => Promise<StreamDiagnoseOutput>;
   rateLimiter?: RateLimiter;
+  trustProxy?: boolean;
 }
 
 export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
-  const diagnoseFn = deps?.diagnoseFn ?? diagnoseWithAi;
-  const diagnoseStreamFn = deps?.diagnoseStreamFn ?? diagnoseWithAiStream;
+  const diagnoseFn =
+    deps?.diagnoseFn ??
+    ((req: DiagnoseRequest, options?: { signal?: AbortSignal }) =>
+      diagnoseWithAi(req, { signal: options?.signal }));
+  const diagnoseStreamFn =
+    deps?.diagnoseStreamFn ??
+    ((
+      req: DiagnoseRequest,
+      callbacks: StreamCallbacks,
+      options?: { signal?: AbortSignal },
+    ) => diagnoseWithAiStream(req, callbacks, { signal: options?.signal }));
   const rateLimiter =
     deps?.rateLimiter ??
     createRateLimiter({
@@ -77,25 +168,23 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
       }
     }
 
-    let rawBody: string;
-    try {
-      rawBody = await request.text();
-    } catch {
+    const bodyResult = await readRequestBodyWithLimit(request, MAX_BODY_BYTES);
+    if (!bodyResult.ok) {
+      if (bodyResult.reason === "too_large") {
+        return NextResponse.json(
+          {
+            error: "上传内容总大小超过 4MB 限制，请减少图片数量或压缩后再试。",
+            code: "PAYLOAD_TOO_LARGE",
+          },
+          { status: 413 },
+        );
+      }
       return NextResponse.json(
         { error: "读取请求内容失败，请重试。", code: "BAD_REQUEST" },
         { status: 400 },
       );
     }
-
-    if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
-      return NextResponse.json(
-        {
-          error: "上传内容总大小超过 4MB 限制，请减少图片数量或压缩后再试。",
-          code: "PAYLOAD_TOO_LARGE",
-        },
-        { status: 413 },
-      );
-    }
+    const rawBody = bodyResult.text;
 
     let parsedJson: unknown;
     try {
@@ -133,7 +222,8 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
       });
     }
 
-    const clientIp = getClientIp(request);
+    const trustProxy = deps?.trustProxy ?? process.env.TRUST_PROXY === "true";
+    const clientIp = getClientIp(request, trustProxy);
     const limitResult = rateLimiter.check(clientIp);
     if (!limitResult.allowed) {
       return NextResponse.json(
@@ -151,19 +241,33 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
     // SSE 流式诊断模式：边推理/边生成边实时推送进度与安全提醒预览
     if (input.stream) {
       const encoder = new TextEncoder();
+      const abortController = new AbortController();
+      const onRequestAbort = () => abortController.abort();
+      if (request.signal?.aborted) {
+        abortController.abort();
+      } else {
+        request.signal?.addEventListener("abort", onRequestAbort, {
+          once: true,
+        });
+      }
+      const detachAbort = () => {
+        request.signal?.removeEventListener("abort", onRequestAbort);
+      };
       let closed = false;
       const readable = new ReadableStream<Uint8Array>({
         async start(controller) {
           const send = (event: string, data: unknown) => {
-            if (closed) return;
+            if (closed || abortController.signal.aborted) return;
             try {
               controller.enqueue(encoder.encode(formatSseEvent(event, data)));
             } catch {
               closed = true;
+              abortController.abort();
             }
           };
 
           try {
+            if (abortController.signal.aborted) return;
             send("status", {
               stage: "connecting",
               label:
@@ -179,43 +283,48 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
             let lastSummary: string | undefined;
             let lastSafety: string | undefined;
 
-            const streamOut = await diagnoseStreamFn(input, {
-              onThinkingDelta: (delta) => {
-                if (!enteredThinking) {
-                  enteredThinking = true;
-                  send("status", {
-                    stage: "thinking",
-                    label: "AI 老师傅正在深度推演故障链路…",
-                  });
-                }
-                send("thinking", { delta });
+            const streamOut = await diagnoseStreamFn(
+              input,
+              {
+                onThinkingDelta: (delta) => {
+                  if (!enteredThinking) {
+                    enteredThinking = true;
+                    send("status", {
+                      stage: "thinking",
+                      label: "AI 老师傅正在深度推演故障链路…",
+                    });
+                  }
+                  send("thinking", { delta });
+                },
+                onContentDelta: (delta) => {
+                  if (!enteredGenerating) {
+                    enteredGenerating = true;
+                    send("status", {
+                      stage: "generating",
+                      label: "正在生成结构化安全提醒与排查步骤…",
+                    });
+                  }
+                  accumulated += delta;
+                  const preview = extractPartialDiagnosisPreview(accumulated);
+                  const previewChanged =
+                    (preview.summary && preview.summary !== lastSummary) ||
+                    (preview.safetyAlert && preview.safetyAlert !== lastSafety);
+                  if (previewChanged || accumulated.length - lastSentChars >= 60) {
+                    lastSentChars = accumulated.length;
+                    lastSummary = preview.summary ?? lastSummary;
+                    lastSafety = preview.safetyAlert ?? lastSafety;
+                    send("progress", {
+                      chars: accumulated.length,
+                      summary: lastSummary,
+                      safetyAlert: lastSafety,
+                    });
+                  }
+                },
               },
-              onContentDelta: (delta) => {
-                if (!enteredGenerating) {
-                  enteredGenerating = true;
-                  send("status", {
-                    stage: "generating",
-                    label: "正在生成结构化安全提醒与排查步骤…",
-                  });
-                }
-                accumulated += delta;
-                const preview = extractPartialDiagnosisPreview(accumulated);
-                const previewChanged =
-                  (preview.summary && preview.summary !== lastSummary) ||
-                  (preview.safetyAlert && preview.safetyAlert !== lastSafety);
-                if (previewChanged || accumulated.length - lastSentChars >= 60) {
-                  lastSentChars = accumulated.length;
-                  lastSummary = preview.summary ?? lastSummary;
-                  lastSafety = preview.safetyAlert ?? lastSafety;
-                  send("progress", {
-                    chars: accumulated.length,
-                    summary: lastSummary,
-                    safetyAlert: lastSafety,
-                  });
-                }
-              },
-            });
+              { signal: abortController.signal },
+            );
 
+            if (abortController.signal.aborted) return;
             const meta: DiagnoseMeta = {
               elapsedMs: Math.max(1, Date.now() - startMs),
               speedMode: input.speedMode,
@@ -223,6 +332,9 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
             };
             send("result", { ...streamOut.result, isDemo: false, meta });
           } catch (err) {
+            if (closed || abortController.signal.aborted) {
+              return;
+            }
             if (err instanceof AiServiceError) {
               send("error", {
                 error: err.userMessage,
@@ -238,6 +350,7 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
               });
             }
           } finally {
+            detachAbort();
             if (!closed) {
               closed = true;
               try {
@@ -250,6 +363,8 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
         },
         cancel() {
           closed = true;
+          abortController.abort();
+          detachAbort();
         },
       });
 
@@ -265,8 +380,18 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
       });
     }
 
+    const abortController = new AbortController();
+    const onRequestAbort = () => abortController.abort();
+    if (request.signal?.aborted) {
+      abortController.abort();
+    } else {
+      request.signal?.addEventListener("abort", onRequestAbort, { once: true });
+    }
+
     try {
-      const result = await diagnoseFn(input);
+      const result = await diagnoseFn(input, {
+        signal: abortController.signal,
+      });
       const meta: DiagnoseMeta = {
         elapsedMs: Math.max(1, Date.now() - startMs),
         speedMode: input.speedMode,
@@ -282,6 +407,12 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
         },
       );
     } catch (err) {
+      if (abortController.signal.aborted) {
+        return NextResponse.json(
+          { error: "请求已取消。", code: "CLIENT_ABORTED" },
+          { status: 499 },
+        );
+      }
       if (err instanceof AiServiceError) {
         return NextResponse.json(
           { error: err.userMessage, code: err.code },
@@ -296,6 +427,8 @@ export function createDiagnoseHandler(deps?: DiagnoseHandlerDeps) {
         },
         { status: 500 },
       );
+    } finally {
+      request.signal?.removeEventListener("abort", onRequestAbort);
     }
   };
 }

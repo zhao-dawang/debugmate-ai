@@ -12,6 +12,7 @@ import {
   DEFAULT_TOOLS,
   DEMO_CASES,
   QUICK_TAGS,
+  filterDemoStepsByTools,
   getDemoResponse,
 } from "@/lib/presets";
 
@@ -207,5 +208,42 @@ describe("presets & Demo Mode", () => {
     expect(step.title).toContain(expected);
     expect(step.toolNeeded).toBe("目视/无需工具");
     expect(step.instruction).not.toMatch(/万用表|测量电压|上电测试/);
+  });
+
+  it("keeps at least 1 tool-free step in multi-turn follow-up when tools is empty and falls back if all steps require missing tools", () => {
+    const followUpRes = getDemoResponse(
+      DiagnoseRequestSchema.parse({
+        description: "已断电检查完外观，继续下一步",
+        tools: [],
+        history: [{ role: "assistant", summary: "第 1 轮基础排查" }],
+        demoMode: true,
+      }),
+    );
+    expect(followUpRes.mode).toBe("diagnose");
+    expect(AiResultSchema.safeParse(followUpRes).success).toBe(true);
+    if (followUpRes.mode === "diagnose") {
+      expect(followUpRes.steps.length).toBeGreaterThanOrEqual(1);
+      for (const step of followUpRes.steps) {
+        expect(step.toolNeeded).toBe("目视/无需工具");
+      }
+      expect(followUpRes.nextPromptHint).toContain("万用表");
+    }
+
+    const fallback = filterDemoStepsByTools(
+      [
+        {
+          id: "only-scope",
+          title: "抓 SPI 时钟波形",
+          instruction: "用示波器探头测 SCK",
+          toolNeeded: "示波器",
+          expectedNormal: "方波干净",
+          ifAbnormal: "查主控时钟",
+        },
+      ],
+      [],
+    );
+    expect(fallback.steps).toHaveLength(1);
+    expect(fallback.steps[0].toolNeeded).toBe("目视/无需工具");
+    expect(fallback.omittedTools).toEqual(["示波器"]);
   });
 });

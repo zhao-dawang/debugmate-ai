@@ -156,39 +156,35 @@ export function DiagnosisCard({
       {/* 最新一轮主诊断卡片 */}
       <section className="studio-card rounded-2xl p-4 sm:rounded-3xl sm:p-7">
         <div className="mb-3">
-          <div className="min-w-0 flex-1">
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                第 {latestRound.roundNumber} 轮诊断
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+              第 {latestRound.roundNumber} 轮诊断
+            </span>
+            {latestRound.isDemo && (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                示例演示数据
               </span>
-              {latestRound.isDemo && (
-                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                  示例演示数据
+            )}
+            {latestRound.meta && !latestRound.isDemo && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-600">
+                {latestRound.meta.speedMode === "deep" ? (
+                  <Brain className="h-3 w-3 text-indigo-600" />
+                ) : (
+                  <Zap className="h-3 w-3 text-blue-600" />
+                )}
+                <span>
+                  {latestRound.meta.speedMode === "deep" ? "深度" : "极速"} ·{" "}
+                  {(latestRound.meta.elapsedMs / 1000).toFixed(1)}s
+                  {latestRound.meta.totalTokens
+                    ? ` · ${latestRound.meta.totalTokens} Tokens`
+                    : ""}
                 </span>
-              )}
-              {latestRound.meta && !latestRound.isDemo && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-600">
-                  {latestRound.meta.speedMode === "deep" ? (
-                    <Brain className="h-3 w-3 text-indigo-600" />
-                  ) : (
-                    <Zap className="h-3 w-3 text-blue-600" />
-                  )}
-                  <span>
-                    {latestRound.meta.speedMode === "deep" ? "深度" : "极速"} ·{" "}
-                    {(latestRound.meta.elapsedMs / 1000).toFixed(1)}s
-                    {latestRound.meta.totalTokens
-                      ? ` · ${latestRound.meta.totalTokens} Tokens`
-                      : ""}
-                  </span>
-                </span>
-              )}
-            </div>
-            <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-              {diagnosis.summary}
-            </h2>
+              </span>
+            )}
           </div>
-
-
+          <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+            {diagnosis.summary}
+          </h2>
         </div>
 
         {/* ⚡ 安全提醒 */}

@@ -4,6 +4,8 @@ import {
   buildFollowUpHistory,
   buildRoundOneContext,
 } from "@/lib/conversation";
+import { describeStepObservations } from "@/lib/diagnosis-progress";
+import { buildUserMessageContent } from "@/lib/prompt";
 import { DiagnoseRequestSchema, type DiagnoseResponse } from "@/lib/schemas";
 
 const SAMPLE_DIAGNOSE: DiagnoseResponse = {
@@ -82,5 +84,64 @@ describe("conversation helpers (review fix #1 & #3)", () => {
       clarificationAnswers: answers,
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it("keeps historical round observations in history while sending latest round observations only via checkedSteps", () => {
+    const round2Diagnosis: DiagnoseResponse = {
+      ...SAMPLE_DIAGNOSE,
+      summary: "第 2 轮隔离负载排查",
+      steps: [
+        {
+          id: "s2",
+          title: "断开后级负载复测 3.3V",
+          instruction: "拔掉外设再测电压",
+          toolNeeded: "万用表",
+          expectedNormal: "恢复 3.3V",
+          ifAbnormal: "检查稳压芯片本体",
+        },
+      ],
+    };
+
+    const rounds = [
+      {
+        userFeedback: buildRoundOneContext("5V 上电芯片发烫", [], false),
+        diagnosis: SAMPLE_DIAGNOSE,
+        observations: [{ stepId: "s1", outcome: "abnormal" as const }],
+      },
+      {
+        userFeedback: "蜂鸣档持续响，阻值接近 0 欧",
+        diagnosis: round2Diagnosis,
+        observations: [{ stepId: "s2", outcome: "normal" as const }],
+      },
+    ];
+
+    const history = buildFollowUpHistory(rounds);
+    const checkedSteps = describeStepObservations(
+      rounds[1].diagnosis.steps,
+      rounds[1].observations,
+    );
+
+    expect(history).toHaveLength(5);
+    expect(history.filter((turn) => turn.summary.includes("测 VCC-GND 阻值"))).toHaveLength(2); // Round 1 assistant steps + Round 1 observation
+    expect(history.some((turn) => turn.summary.includes("检查结果（仅用户标记，未包含读数）：用户标记：发现异常｜测 VCC-GND 阻值"))).toBe(true);
+    expect(history.some((turn) => turn.summary.includes("用户标记：符合正常参考｜断开后级负载复测 3.3V"))).toBe(false);
+    expect(checkedSteps).toEqual(["用户标记：符合正常参考｜断开后级负载复测 3.3V"]);
+
+    const prompt = buildUserMessageContent(
+      DiagnoseRequestSchema.parse({
+        description: "拔掉外设后电压回到了 3.3V",
+        tools: ["万用表"],
+        history,
+        checkedSteps,
+      }),
+    );
+    expect(typeof prompt).toBe("string");
+    if (typeof prompt === "string") {
+      const [beforeChecked, afterChecked] = prompt.split("【用户记录的排查结果");
+      expect(beforeChecked).toContain("用户标记：发现异常｜测 VCC-GND 阻值");
+      expect(beforeChecked).not.toContain("用户标记：符合正常参考｜断开后级负载复测 3.3V");
+      expect(afterChecked).toContain("用户标记：符合正常参考｜断开后级负载复测 3.3V");
+      expect(prompt.split("用户标记：符合正常参考｜断开后级负载复测 3.3V")).toHaveLength(2);
+    }
   });
 });

@@ -46,7 +46,9 @@ jobs:
         env:
           NEXT_PUBLIC_PAGES: "true"
           NEXT_TELEMETRY_DISABLED: "1"
-        run: pnpm build
+        run: |
+          rm -rf .next out
+          pnpm build
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -108,28 +110,69 @@ jobs:
           api="https://modelscope.cn/openapi/v1/studios/$STUDIO"
           remote="https://www.modelscope.cn/studios/$STUDIO.git"
           studio_info() {
-            curl -fsS --max-time 30 --retry 2 "$api" |
-              jq -e '.data | select(.hardware == "platform/2v-cpu-8g-mem" and .sdk_type == "docker")'
+            local body parsed
+            local auth_args=()
+            if [[ -n "${MS_TOKEN:-}" ]]; then
+              auth_args=(-H "Authorization: Bearer $MS_TOKEN")
+            fi
+            if ! body=$(curl -sS --max-time 30 --retry 2 "${auth_args[@]}" "$api"); then
+              echo "::warning::Failed to fetch ModelScope studio info from $api" >&2
+              return 1
+            fi
+            if ! parsed=$(jq -e '.data | select(.hardware == "platform/2v-cpu-8g-mem" and .sdk_type == "docker")' <<< "$body"); then
+              echo "::warning::Unexpected ModelScope studio info response: $body" >&2
+              return 1
+            fi
+            printf '%s\n' "$parsed"
+          }
+          is_terminal_failure() {
+            case "$1" in
+              *Failed|*FAILED|*failed|Stopped|STOPPED|Error|ERROR|Crashed|CRASHED) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          extract_studio_fields() {
+            jq -r '[.status, .runtime.created_at, (.runtime.updated_at // .updated_at // .gmt_modified)] | map(if . == null then "" else tostring end) | join("|")' <<< "$1"
           }
           before=$(studio_info)
-          created=$(jq -r '.runtime.created_at' <<< "$before")
+          IFS='|' read -r before_status created before_updated <<< "$(extract_studio_fields "$before")"
+          prev_was_failure=0
+          if is_terminal_failure "$before_status"; then
+            prev_was_failure=1
+          fi
+          echo "Before deploy: $STUDIO: $before_status (created=$created updated=$before_updated)"
 
           git -c credential.helper='!f() { echo username=oauth2; echo "password=$MS_TOKEN"; }; f' \
             push "$remote" HEAD:refs/heads/master
           revision=$(git ls-remote "$remote" refs/heads/master | cut -f1)
           test "$revision" = "$GITHUB_SHA"
 
-          curl -fsS --max-time 60 -X POST -H "Authorization: Bearer $MS_TOKEN" "$api/deploy" |
-            jq -e '.success == true' > /dev/null
+          deploy_resp=$(curl -sS --max-time 60 -X POST -H "Authorization: Bearer $MS_TOKEN" "$api/deploy")
+          if ! jq -e '.success == true' <<< "$deploy_resp" > /dev/null; then
+            echo "::error::ModelScope deploy API failed: $deploy_resp"
+            exit 1
+          fi
+          seen_new_deploy=0
           for attempt in {1..60}; do
             sleep 20
             info=$(studio_info) || continue
-            status=$(jq -r '.status' <<< "$info")
-            started=$(jq -r '.runtime.created_at' <<< "$info")
-            echo "$STUDIO: $status ($started)"
-            if [[ "$status" == Running && "$started" != null && "$started" != "$created" ]]; then
+            IFS='|' read -r status started updated <<< "$(extract_studio_fields "$info")"
+            echo "$STUDIO: $status (created=$started updated=$updated)"
+            if [[ "$started" != "$created" ]] || [[ -n "$updated" && "$updated" != "$before_updated" ]]; then
+              seen_new_deploy=1
+            elif ! is_terminal_failure "$status" && [[ "$status" != "$before_status" || "$status" != "Running" ]]; then
+              seen_new_deploy=1
+            fi
+            if [[ "$status" == "Running" && -n "$started" && "$started" != "null" && "$started" != "$created" ]]; then
               echo "Deployed $GITHUB_SHA to $STUDIO"
               exit 0
+            fi
+            if is_terminal_failure "$status"; then
+              if [[ "$prev_was_failure" -eq 0 || "$seen_new_deploy" -eq 1 || "$attempt" -ge 6 ]]; then
+                echo "::error::ModelScope deployment failed with status=$status (created=$started updated=$updated): $info"
+                exit 1
+              fi
+              echo "Waiting for previous failure state ($status) to transition to new build (attempt $attempt)..."
             fi
           done
           echo "::error::New running instance not confirmed. Check ModelScope build logs."

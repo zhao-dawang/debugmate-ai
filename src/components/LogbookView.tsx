@@ -24,6 +24,21 @@ interface LogbookViewProps {
   onCopyFeedback?: (ok: boolean) => void;
 }
 
+function formatCreatedAt(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+  return parsed.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 export function LogbookView({
   entries,
   onUpdateNote,
@@ -39,6 +54,14 @@ export function LogbookView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const filtered = filterLogbookEntries(entries, keyword);
+
+  function handleToggleExpand(entryId: string) {
+    const nextExpanded = expandedId === entryId ? null : entryId;
+    setExpandedId(nextExpanded);
+    if (editingId !== null && editingId !== nextExpanded) {
+      setEditingId(null);
+    }
+  }
 
   async function handleCopy(entry: LogbookEntry) {
     const md = exportEntryToMarkdown(entry);
@@ -86,7 +109,7 @@ export function LogbookView({
           </p>
           <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
             {entries.length === 0
-              ? "去首页或工作台完成一次智能诊断后，点右上角「存进经验本」，就能把排查步骤和最终修好的原因沉淀在这里。"
+              ? "去首页或工作台完成一次智能诊断后，在排查报告卡片内点击「存进经验本」，就能把排查步骤和最终修好的原因沉淀在这里。"
               : "换个关键词搜搜看吧。"}
           </p>
           {entries.length === 0 && (
@@ -105,7 +128,7 @@ export function LogbookView({
           {filtered.map((entry) => {
             const expanded = expandedId === entry.id;
             const editing = editingId === entry.id;
-            const dateLabel = entry.createdAt.slice(0, 16).replace("T", " ");
+            const dateLabel = formatCreatedAt(entry.createdAt);
 
             return (
               <article
@@ -115,7 +138,7 @@ export function LogbookView({
                 <div className="flex items-start justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() => setExpandedId(expanded ? null : entry.id)}
+                    onClick={() => handleToggleExpand(entry.id)}
                     className="flex-1 text-left"
                   >
                     <h2 className="text-base font-bold text-slate-900 hover:text-blue-700 sm:text-lg">
@@ -128,7 +151,7 @@ export function LogbookView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setExpandedId(expanded ? null : entry.id)}
+                    onClick={() => handleToggleExpand(entry.id)}
                     aria-label={expanded ? "收起详情" : "展开详情"}
                     className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >

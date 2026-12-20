@@ -20,16 +20,23 @@ export function SaveLogModal({
   const [saveFailed, setSaveFailed] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const backdropPointerDownRef = useRef(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    dialog?.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
     titleRef.current?.focus({ preventScroll: true });
-    return () => dialog?.close();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
   }, []);
 
   function close() {
-    dialogRef.current?.close();
+    if (dialogRef.current?.open) {
+      dialogRef.current.close();
+    }
     onClose();
   }
 
@@ -46,7 +53,7 @@ export function SaveLogModal({
   return (
     <dialog
       ref={dialogRef}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-4 open:flex open:items-center open:justify-center backdrop:bg-slate-900/45 backdrop:backdrop-blur-xs"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-4 open:flex open:items-center open:justify-center backdrop:bg-slate-900/45 backdrop:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="保存到我的调试经验本"
@@ -54,8 +61,16 @@ export function SaveLogModal({
         e.preventDefault();
         close();
       }}
+      onPointerDown={(e) => {
+        backdropPointerDownRef.current = e.target === e.currentTarget;
+      }}
+      onPointerCancel={() => {
+        backdropPointerDownRef.current = false;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close();
+        const startedOnBackdrop = backdropPointerDownRef.current;
+        backdropPointerDownRef.current = false;
+        if (startedOnBackdrop && e.target === e.currentTarget) close();
       }}
     >
       <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6">

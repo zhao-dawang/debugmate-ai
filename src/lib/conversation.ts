@@ -71,11 +71,13 @@ function summarizeAssistantRound(diagnosis: DiagnoseResponse): string {
 /**
  * 组装发送给 /api/diagnose 的历史轮次数组：
  * 1) 始终保留第 1 轮原始故障上下文，避免长对话丢背景；
- * 2) 严格截断至 <= 12 条且每条 <= 1000 字，防止触发服务端 Zod 400 校验错误。
+ * 2) 仅将历史轮次（rounds.slice(0, -1)）的检查记录写入 history，最新一轮的检查记录只由 checkedSteps 传递，
+ *    避免在同一次请求 prompt 中重复发送两次并浪费 MAX_HISTORY_TURNS 配额；
+ * 3) 严格截断至 <= 12 条且每条 <= 1000 字，防止触发服务端 Zod 400 校验错误。
  */
 export function buildFollowUpHistory(rounds: RoundHistorySource[]): HistoryTurn[] {
   const allTurns: HistoryTurn[] = [];
-  for (const round of rounds) {
+  for (const [index, round] of rounds.entries()) {
     if (round.userFeedback && round.userFeedback.trim().length > 0) {
       allTurns.push({
         role: "user",
@@ -86,12 +88,14 @@ export function buildFollowUpHistory(rounds: RoundHistorySource[]): HistoryTurn[
       role: "assistant",
       summary: summarizeAssistantRound(round.diagnosis),
     });
-    const observed = describeStepObservations(round.diagnosis.steps, round.observations ?? []);
-    if (observed.length > 0) {
-      allTurns.push({
-        role: "user",
-        summary: clampText(`检查结果（仅用户标记，未包含读数）：${observed.join("；")}`, MAX_HISTORY_SUMMARY_CHARS),
-      });
+    if (index < rounds.length - 1) {
+      const observed = describeStepObservations(round.diagnosis.steps, round.observations ?? []);
+      if (observed.length > 0) {
+        allTurns.push({
+          role: "user",
+          summary: clampText(`检查结果（仅用户标记，未包含读数）：${observed.join("；")}`, MAX_HISTORY_SUMMARY_CHARS),
+        });
+      }
     }
   }
 

@@ -37,7 +37,10 @@ export interface CompletionParams {
   reasoning_effort?: "low" | "medium" | "high";
 }
 
-export type CompletionFn = (params: CompletionParams) => Promise<string>;
+export type CompletionFn = (
+  params: CompletionParams,
+  options?: { signal?: AbortSignal },
+) => Promise<string>;
 
 export interface StreamChunk {
   reasoningDelta?: string;
@@ -47,6 +50,7 @@ export interface StreamChunk {
 
 export type StreamFactoryFn = (
   params: CompletionParams,
+  options?: { signal?: AbortSignal },
 ) => AsyncIterable<StreamChunk>;
 
 export interface StreamCallbacks {
@@ -134,11 +138,31 @@ const PLACEHOLDER_KEY_REGEX = /^your_.*_key_here$/i;
 
 export function stripJsonFences(raw: string): string {
   const trimmed = raw.trim();
+  try {
+    JSON.parse(trimmed);
+    return trimmed;
+  } catch {
+    // 非纯 JSON，再尝试剥离外层 markdown code fence
+  }
+  const outerFence = trimmed.match(/^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i);
+  if (outerFence) {
+    return outerFence[1].trim();
+  }
   const embeddedFence = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   if (embeddedFence) {
     return embeddedFence[1].trim();
   }
   return trimmed;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  throw new AiServiceError({
+    status: 499,
+    code: "CLIENT_ABORTED",
+    userMessage: "请求已取消。",
+    internalMessage: "Client aborted request",
+  });
 }
 
 function classifyUpstreamError(err: unknown): AiServiceError {
@@ -266,9 +290,13 @@ function assertValidApiKey(config: AiConfig) {
 function makeDefaultCompletionFn(config: AiConfig): CompletionFn {
   const client = new OpenAI(buildOpenAiClientOptions(config));
 
-  return async (params: CompletionParams): Promise<string> => {
+  return async (
+    params: CompletionParams,
+    options?: { signal?: AbortSignal },
+  ): Promise<string> => {
     const completion = await client.chat.completions.create(
       params as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+      options?.signal ? { signal: options.signal } : undefined,
     );
     return completion.choices[0]?.message?.content ?? "";
   };
@@ -277,14 +305,24 @@ function makeDefaultCompletionFn(config: AiConfig): CompletionFn {
 function makeDefaultStreamFactory(config: AiConfig): StreamFactoryFn {
   const client = new OpenAI(buildOpenAiClientOptions(config));
 
-  return async function* (params: CompletionParams): AsyncIterable<StreamChunk> {
-    const stream = await client.chat.completions.create({
-      ...(params as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming),
-      stream: true,
-      stream_options: { include_usage: true },
-    });
+  return async function* (
+    params: CompletionParams,
+    options?: { signal?: AbortSignal },
+  ): AsyncIterable<StreamChunk> {
+    const stream = await client.chat.completions.create(
+      {
+        ...(params as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming),
+        stream: true,
+        stream_options: { include_usage: true },
+      },
+      options?.signal ? { signal: options.signal } : undefined,
+    );
 
     for await (const chunk of stream) {
+      if (options?.signal?.aborted) {
+        stream.controller?.abort();
+        return;
+      }
       const delta = chunk.choices[0]?.delta as
         | { content?: string | null; reasoning_content?: string | null }
         | undefined;
@@ -332,8 +370,14 @@ function buildRepairMessages(
 
 export async function diagnoseWithAi(
   req: DiagnoseRequest,
-  deps?: { config?: AiConfig; createCompletion?: CompletionFn },
+  deps?: {
+    config?: AiConfig;
+    createCompletion?: CompletionFn;
+    signal?: AbortSignal;
+  },
 ): Promise<AiResult> {
+  const signal = deps?.signal;
+  throwIfAborted(signal);
   const config = deps?.config ?? loadAiConfig();
   assertValidApiKey(config);
 
@@ -348,22 +392,30 @@ export async function diagnoseWithAi(
   const callModel = async (
     messages: ChatCompletionMessageParam[],
   ): Promise<string> => {
+    throwIfAborted(signal);
     try {
-      return await createCompletion(buildCompletionBody(config, req, messages));
+      return await createCompletion(
+        buildCompletionBody(config, req, messages),
+        signal ? { signal } : undefined,
+      );
     } catch (err) {
+      throwIfAborted(signal);
       throw classifyUpstreamError(err);
     }
   };
 
   const firstRaw = await callModel(baseMessages);
+  throwIfAborted(signal);
   const firstCheck = validateModelOutput(firstRaw, allowClarify);
   if (firstCheck.ok) {
     return firstCheck.data;
   }
 
+  throwIfAborted(signal);
   const secondRaw = await callModel(
     buildRepairMessages(baseMessages, firstRaw, firstCheck.reason),
   );
+  throwIfAborted(signal);
   const secondCheck = validateModelOutput(secondRaw, allowClarify);
   if (secondCheck.ok) {
     return secondCheck.data;
@@ -385,8 +437,11 @@ export async function diagnoseWithAiStream(
     config?: AiConfig;
     createStream?: StreamFactoryFn;
     createCompletion?: CompletionFn;
+    signal?: AbortSignal;
   },
 ): Promise<StreamDiagnoseOutput> {
+  const signal = deps?.signal;
+  throwIfAborted(signal);
   const config = deps?.config ?? loadAiConfig();
   assertValidApiKey(config);
 
@@ -401,8 +456,12 @@ export async function diagnoseWithAiStream(
   let latestUsage: AiUsage | undefined;
 
   try {
-    const stream = createStream(buildCompletionBody(config, req, baseMessages));
+    const stream = createStream(
+      buildCompletionBody(config, req, baseMessages),
+      signal ? { signal } : undefined,
+    );
     for await (const chunk of stream) {
+      throwIfAborted(signal);
       if (chunk.reasoningDelta) {
         callbacks.onThinkingDelta?.(chunk.reasoningDelta);
       }
@@ -415,15 +474,18 @@ export async function diagnoseWithAiStream(
       }
     }
   } catch (err) {
+    throwIfAborted(signal);
     throw classifyUpstreamError(err);
   }
 
+  throwIfAborted(signal);
   const firstCheck = validateModelOutput(rawContent, allowClarify);
   if (firstCheck.ok) {
     return { result: firstCheck.data, usage: latestUsage };
   }
 
-  // 流式首轮若偶发格式残缺或违规反问，自动做 1 次快速纠错补救
+  // 流式首轮若偶发格式残缺或违规反问，自动做 1 次快速纠错补救（客户端已中止时跳过）
+  throwIfAborted(signal);
   const createCompletion =
     deps?.createCompletion ?? makeDefaultCompletionFn(config);
   let repairedRaw: string;
@@ -434,11 +496,14 @@ export async function diagnoseWithAiStream(
         { speedMode: "fast" },
         buildRepairMessages(baseMessages, rawContent, firstCheck.reason),
       ),
+      signal ? { signal } : undefined,
     );
   } catch (err) {
+    throwIfAborted(signal);
     throw classifyUpstreamError(err);
   }
 
+  throwIfAborted(signal);
   const secondCheck = validateModelOutput(repairedRaw, allowClarify);
   if (secondCheck.ok) {
     return { result: secondCheck.data, usage: latestUsage };
