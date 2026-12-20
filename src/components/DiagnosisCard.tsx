@@ -135,7 +135,7 @@ export function DiagnosisCard({
     const imgs = [...followUpImages];
     const ok = await onFollowUp(text, imgs);
     if (ok) {
-      setFollowUpText("");
+      setFollowUpText((current) => current === followUpText ? "" : current);
       setFollowUpImages([]);
       setUploadError(null);
     }
@@ -290,6 +290,7 @@ export function DiagnosisCard({
                     <button
                       type="button"
                       aria-label="移除追问图片"
+                      disabled={loading || compressing}
                       onClick={() =>
                         setFollowUpImages((prev) => prev.filter((_, i) => i !== idx))
                       }
@@ -315,7 +316,7 @@ export function DiagnosisCard({
               <div>
                 <button
                   type="button"
-                  disabled={compressing || followUpImages.length >= MAX_IMAGES}
+                  disabled={loading || compressing || followUpImages.length >= MAX_IMAGES}
                   onClick={handleOpenFollowUpImagePicker}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
                 >

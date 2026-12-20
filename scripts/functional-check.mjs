@@ -178,8 +178,19 @@ const tests = {
       await t.see("附新照片 0/2");
     }
     await t.fill('textarea[aria-label="新的排查结果"]', "已断电，只核对了接线外观，未使用仪表。");
+    if (!pages) {
+      await t.ev("window.savedFetch=window.fetch;window.fetch=async (...args)=>{const res=await window.savedFetch(...args);await new Promise(resolve=>window.finishReply=resolve);return res}");
+    }
     await t.click("继续下一步排查");
+    if (!pages) {
+      await until(() => t.ev("typeof window.finishReply==='function'"), "pending reply");
+      await t.fill('textarea[aria-label="新的排查结果"]', "下一次测量草稿");
+      await t.ev("window.finishReply();window.fetch=window.savedFetch;true");
+    }
     await t.see("第 2 轮诊断");
+    if (!pages) {
+      assert.equal(await t.ev('document.querySelector("textarea[aria-label=新的排查结果]").value'), "下一次测量草稿");
+    }
     if (mobile) assert.equal(await t.ev("innerWidth===390 && document.documentElement.scrollWidth<=390"), true);
 
     await t.click("存进经验本");
